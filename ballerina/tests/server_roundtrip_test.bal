@@ -2067,6 +2067,24 @@ function testServerRoundTripRequiredExtensionAcceptsDeclaredClient() returns err
     test:assertTrue(result is Task, "declaring the required extension must let the request through normally");
 }
 
+// A client may repeat the header rather than comma-join its values; both spellings declare the extension.
+@test:Config {}
+function testRequiredExtensionDeclaredOnALaterHeaderLineIsFound() {
+    http:Request req = new;
+    req.addHeader("A2A-Extensions", "https://standards.org/extensions/citations/v1");
+    req.addHeader("A2A-Extensions", REQUIRED_EXTENSION_URI);
+    test:assertEquals(checkRequiredExtensions(extensionsHandlerCard, req), ());
+
+    http:Request joined = new;
+    joined.setHeader("A2A-Extensions", string `https://standards.org/extensions/citations/v1, ${REQUIRED_EXTENSION_URI}`);
+    test:assertEquals(checkRequiredExtensions(extensionsHandlerCard, joined), ());
+
+    http:Request neither = new;
+    neither.addHeader("A2A-Extensions", "https://standards.org/extensions/citations/v1");
+    neither.addHeader("A2A-Extensions", "https://example.com/extensions/other/v1");
+    test:assertTrue(checkRequiredExtensions(extensionsHandlerCard, neither) is ExtensionSupportRequiredError);
+}
+
 // A deployment can deliberately withhold a capability this listener
 // otherwise always implements -- e.g. no outbound network access for
 // webhooks -- via ListenerConfiguration.streamingCapability/

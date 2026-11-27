@@ -107,36 +107,37 @@ isolated service class NoSendRpcService {
     }
 }
 
-function assertRefusedAs(error? rejected, string... expected) {
+// The diagnostic names the whole group before `; missing`, so what is missing is read from the part after it.
+function assertRefusedAs(error? rejected, string capability, string[] missing) {
     test:assertTrue(rejected is InternalError, "the attach must be refused");
     string message = (<error>rejected).message();
-    test:assertTrue(message.includes("must define all of"), message);
-    foreach string part in expected {
-        test:assertTrue(message.includes(part), string `"${part}" missing from: ${message}`);
-    }
+    test:assertTrue(message.includes(string `supports ${capability} must define all of`), message);
+    int? marker = message.indexOf("; missing ");
+    test:assertTrue(marker is int, message);
+    test:assertEquals(message.substring((<int>marker) + "; missing ".length()), ", ".'join(...missing));
 }
 
 @test:Config {}
 function testRestRefusesHalfOfThePushNotificationOperations() returns error? {
     RestListener agentListener = check new (CAPABILITY_GROUPS_PORT);
     error? rejected = agentListener.attach(new PartialPushRestService(), "rest");
-    assertRefusedAs(rejected, "push notifications", "missing",
-            "tasks/*/pushNotificationConfigs");
+    assertRefusedAs(rejected, "push notifications",
+            ["get tasks/*/pushNotificationConfigs", "delete tasks/*/pushNotificationConfigs/*"]);
 }
 
 @test:Config {}
 function testJsonRpcRefusesHalfOfThePushNotificationOperations() returns error? {
     JsonRpcListener agentListener = check new (CAPABILITY_GROUPS_PORT + 1);
     error? rejected = agentListener.attach(new PartialPushRpcService());
-    assertRefusedAs(rejected, "push notifications", "getTaskPushNotificationConfig",
-            "listTaskPushNotificationConfigs");
+    assertRefusedAs(rejected, "push notifications",
+            ["getTaskPushNotificationConfig", "listTaskPushNotificationConfigs"]);
 }
 
 @test:Config {}
 function testJsonRpcRefusesHalfOfTheStreamingOperations() returns error? {
     JsonRpcListener agentListener = check new (CAPABILITY_GROUPS_PORT + 2);
     error? rejected = agentListener.attach(new HalfStreamingRpcService());
-    assertRefusedAs(rejected, "streaming", "sendStreamingMessage");
+    assertRefusedAs(rejected, "streaming", ["sendStreamingMessage"]);
 }
 
 @test:Config {}

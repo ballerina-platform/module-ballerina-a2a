@@ -911,11 +911,14 @@ isolated function checkRequiredExtensions(AgentCard card, http:Request req) retu
         return;
     }
 
-    string|http:HeaderNotFoundError header = req.getHeader("A2A-Extensions");
+    // A client may repeat the header instead of comma-joining the URIs, and `getHeader` returns only the first line.
+    string[]|http:HeaderNotFoundError lines = req.getHeaders("A2A-Extensions");
     string[] declared = [];
-    if header is string {
-        foreach string uri in re `,`.split(header) {
-            declared.push(uri.trim());
+    if lines is string[] {
+        foreach string line in lines {
+            foreach string uri in re `,`.split(line) {
+                declared.push(uri.trim());
+            }
         }
     }
 

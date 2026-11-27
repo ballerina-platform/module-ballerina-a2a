@@ -201,8 +201,8 @@ isolated service class JsonRpcDispatcherService {
                 return resultJson(check self.binding.getTask(context, request));
             }
             "ListTasks" => {
-                ListTasksRequest request = <ListTasksRequest>check decodeParams(withoutUnsetStatus(params),
-                        ListTasksRequest);
+                ListTasksRequest request = <ListTasksRequest>check decodeParams(
+                        statusOrdinalAsName(withoutUnsetStatus(params)), ListTasksRequest);
                 check validateListTasksRequest(request);
                 return resultJson(check self.binding.listTasks(context, request));
             }
@@ -382,6 +382,26 @@ isolated function withoutUnsetStatus(json params) returns json {
             map<json> kept = {...params};
             _ = kept.remove("status");
             return kept;
+        }
+    }
+    return params;
+}
+
+# A `status` filter given as the enum's number, which the protobuf JSON mapping allows, becomes the state's name,
+# the only form `TaskState` converts from.
+#
+# + params - The request's `params`
+# + return - `params` with a numeric `status` replaced by its name, or unchanged when it names no state
+isolated function statusOrdinalAsName(json params) returns json {
+    if params is map<json> {
+        json status = params["status"];
+        if status is int {
+            string? name = taskStateOrdinalName(status);
+            if name is string {
+                map<json> named = {...params};
+                named["status"] = name;
+                return named;
+            }
         }
     }
     return params;

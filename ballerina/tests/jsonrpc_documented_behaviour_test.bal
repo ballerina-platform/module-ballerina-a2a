@@ -253,3 +253,14 @@ function testParamsAreRenamedAfterTheVersionCheckAndOnlyWhenTheyNeedIt() returns
     test:assertTrue(hasSnakeCaseKey({message: {message_id: "m"}}));
     test:assertTrue(hasSnakeCaseKey([{task_id: "t"}]));
 }
+
+// The protobuf JSON mapping lets an enum be sent as its number; a `status` filter of 2 is TASK_STATE_WORKING.
+@test:Config {}
+function testListTasksStatusGivenAsAnOrdinalIsReadAsTheState() returns error? {
+    ListTasksRequest request = <ListTasksRequest>check decodeParams(statusOrdinalAsName({"status": 2}), ListTasksRequest);
+    test:assertEquals(request.status, TASK_STATE_WORKING);
+
+    // A number naming no state, or a name, is left as it came.
+    test:assertEquals(statusOrdinalAsName({"status": 99}), {"status": 99});
+    test:assertEquals(statusOrdinalAsName({"status": "TASK_STATE_FAILED"}), {"status": "TASK_STATE_FAILED"});
+}
