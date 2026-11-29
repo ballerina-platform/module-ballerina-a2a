@@ -124,9 +124,8 @@ public type ClientBinding "JSONRPC"|"HTTP+JSON";
 # `a2a:resolveAgentCard`. The binding is chosen from the card's
 # `supportedInterfaces`: the first interface, in the card's order, that is
 # JSON-RPC or HTTP+JSON and declares A2A v1.0 (the specification lists the
-# preferred interface first). Pass `preferredBinding` to take a binding the
-# card also offers ahead of that order. A card with no such interface is
-# rejected at construction, naming the bindings it does offer.
+# preferred interface first). A card with no such interface is rejected at
+# construction, naming the bindings it does offer.
 #
 # ```ballerina
 # a2a:Client agent = check new ("https://agent.example.com");
@@ -148,19 +147,16 @@ public isolated client class Client {
     #
     # + agent - The agent's base URL, or an AgentCard already resolved via
     #           `a2a:resolveAgentCard`
-    # + preferredBinding - A binding to use when the card offers it, ahead of
-    #                      the card's own order
     # + config - Client configuration, passed as named arguments; see
     #            `a2a:ClientConfiguration`
     # + return - A typed Error: from resolveAgentCard, when the card offers no
     #            binding this client speaks, or from the chosen binding's own
     #            construction
-    public isolated function init(AgentCard|string agent, ClientBinding? preferredBinding = (),
-            *ClientConfiguration config) returns Error? {
+    public isolated function init(AgentCard|string agent, *ClientConfiguration config) returns Error? {
         AgentCard card = agent is string
             ? check resolveAgentCard(agent, config.headers, clientConfig = config.clientConfig)
             : agent;
-        ClientBinding chosen = check selectClientBinding(card, preferredBinding);
+        ClientBinding chosen = check selectClientBinding(card);
         self.binding = chosen;
         if chosen == JSONRPC {
             self.delegate = check new JsonRpcClient(card, clientConfig = config.clientConfig,
@@ -281,13 +277,12 @@ public isolated client class Client {
     }
 }
 
-# Picks the binding a client speaks from the card.
+# Picks the binding a client speaks from the card: the first supported interface, in the card's order (specification
+# 8.3.2).
 #
 # + card - The agent's card
-# + preferred - A binding to take if the card offers it
 # + return - The binding, or an Error naming what the card does offer
-isolated function selectClientBinding(AgentCard card, ClientBinding? preferred) returns ClientBinding|Error {
-    ClientBinding? first = ();
+isolated function selectClientBinding(AgentCard card) returns ClientBinding|Error {
     string[] offered = [];
     foreach AgentInterface iface in card.supportedInterfaces {
         offered.push(iface.protocolBinding);
@@ -298,13 +293,7 @@ isolated function selectClientBinding(AgentCard card, ClientBinding? preferred) 
         if binding is () || (version is string && version != "1.0") {
             continue;
         }
-        if preferred is () || preferred == binding {
-            return binding;
-        }
-        first = first ?: binding;
-    }
-    if first is ClientBinding {
-        return first;
+        return binding;
     }
     string msg = string `the AgentCard offers no JSON-RPC or HTTP+JSON interface for A2A 1.0 (it offers: `
         + string `${offered.length() == 0 ? "none" : string:'join(", ", ...offered)}), and those are the only `

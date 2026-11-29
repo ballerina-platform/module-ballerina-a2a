@@ -28,10 +28,10 @@ Construction is where a mismatch surfaces: an unreachable agent, a card that doe
 
 A `Client` is cheap to construct and needs no teardown — there is deliberately no `close`. Prefer one long-lived client per agent over one per request.
 
-`Client` takes the first interface in the card's `supportedInterfaces` that is JSON-RPC or HTTP+JSON and declares A2A v1.0; the specification lists the preferred interface first. Pass `preferredBinding` to take one the card also offers ahead of that order, and `getBinding()` tells which was chosen:
+`Client` takes the first interface in the card's `supportedInterfaces` that is JSON-RPC or HTTP+JSON and declares A2A v1.0; the specification lists the preferred interface first. `getBinding()` tells which was chosen:
 
 ```ballerina
-final a2a:Client agent = check new ("https://agent.example.com", preferredBinding = "JSONRPC");
+final a2a:Client agent = check new ("https://agent.example.com");
 string binding = agent.getBinding(); // "JSONRPC" or "HTTP+JSON"
 ```
 

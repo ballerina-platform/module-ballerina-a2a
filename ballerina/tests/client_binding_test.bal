@@ -36,34 +36,27 @@ isolated function interfaceOf(string binding, string version = "1.0") returns Ag
 
 @test:Config {}
 function testSelectClientBindingFollowsTheCardsOrder() returns error? {
-    test:assertEquals(check selectClientBinding(bindingCard([interfaceOf("JSONRPC"), interfaceOf("HTTP+JSON")]), ()),
+    test:assertEquals(check selectClientBinding(bindingCard([interfaceOf("JSONRPC"), interfaceOf("HTTP+JSON")])),
             "JSONRPC");
-    test:assertEquals(check selectClientBinding(bindingCard([interfaceOf("HTTP+JSON"), interfaceOf("JSONRPC")]), ()),
+    test:assertEquals(check selectClientBinding(bindingCard([interfaceOf("HTTP+JSON"), interfaceOf("JSONRPC")])),
             "HTTP+JSON");
-    test:assertEquals(check selectClientBinding(bindingCard([interfaceOf("GRPC"), interfaceOf("JSONRPC")]), ()),
+    test:assertEquals(check selectClientBinding(bindingCard([interfaceOf("GRPC"), interfaceOf("JSONRPC")])),
             "JSONRPC");
-}
-
-@test:Config {}
-function testSelectClientBindingHonoursAPreferenceTheCardOffers() returns error? {
-    AgentCard card = bindingCard([interfaceOf("JSONRPC"), interfaceOf("HTTP+JSON")]);
-    test:assertEquals(check selectClientBinding(card, "HTTP+JSON"), "HTTP+JSON");
-    test:assertEquals(check selectClientBinding(bindingCard([interfaceOf("JSONRPC")]), "HTTP+JSON"), "JSONRPC");
 }
 
 @test:Config {}
 function testSelectClientBindingSkipsAnInterfaceOfAnotherVersion() returns error? {
     AgentCard card = bindingCard([interfaceOf("JSONRPC", "0.3"), interfaceOf("HTTP+JSON")]);
-    test:assertEquals(check selectClientBinding(card, ()), "HTTP+JSON");
+    test:assertEquals(check selectClientBinding(card), "HTTP+JSON");
 }
 
 @test:Config {}
 function testSelectClientBindingNamesWhatTheCardOffers() {
-    ClientBinding|Error grpc = selectClientBinding(bindingCard([interfaceOf("GRPC")]), ());
+    ClientBinding|Error grpc = selectClientBinding(bindingCard([interfaceOf("GRPC")]));
     test:assertTrue(grpc is Error && grpc.message().includes("it offers: GRPC"), "gRPC alone is not spoken");
-    ClientBinding|Error none = selectClientBinding(bindingCard([]), ());
+    ClientBinding|Error none = selectClientBinding(bindingCard([]));
     test:assertTrue(none is Error && none.message().includes("it offers: none"));
-    ClientBinding|Error oldOnly = selectClientBinding(bindingCard([interfaceOf("JSONRPC", "0.3")]), ());
+    ClientBinding|Error oldOnly = selectClientBinding(bindingCard([interfaceOf("JSONRPC", "0.3")]));
     test:assertTrue(oldOnly is Error, "a 0.3 interface is not spoken");
 }
 
@@ -71,9 +64,6 @@ function testSelectClientBindingNamesWhatTheCardOffers() {
 function testClientTakesTheBindingTheCardOffers() returns error? {
     Client rpc = check new (stubCard());
     test:assertEquals(rpc.getBinding(), "JSONRPC");
-    // A preference the card does not offer is not an error: the card's own binding is used.
-    Client fallback = check new (stubCard(), preferredBinding = "HTTP+JSON");
-    test:assertEquals(fallback.getBinding(), "JSONRPC");
     // Given only an agent's address, the card is fetched and read the same way.
     Client fetched = check new (string `http://localhost:${JSON_RPC_STUB_PORT}`);
     test:assertEquals(fetched.getBinding(), "JSONRPC");
