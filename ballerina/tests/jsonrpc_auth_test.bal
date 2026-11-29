@@ -19,6 +19,9 @@ import ballerina/test;
 
 const int JSON_RPC_AUTH_TEST_PORT = 19286;
 
+// Dave's password in the file user store, from tests/Config.toml rather than written here.
+configurable string rpcAuthDavePassword = ?;
+
 final DefaultHandler rpcAuthHandler = new (new CountingAgent());
 
 // A JWT provider and the file user store, as alternatives: each knows a "dave".
@@ -103,7 +106,7 @@ function testJsonRpcCallWithoutACredentialIsChallenged() returns error? {
 @test:Config {}
 function testJsonRpcSameNameFromAnotherProviderIsAnotherOwner() returns error? {
     string jwtDave = "Bearer " + check bearerToken("dave");
-    string basicDave = basicCredential("dave", "dave-password");
+    string basicDave = basicCredential("dave", rpcAuthDavePassword);
 
     json jwtSent = check rpcResultAs(jwtDave, "SendMessage", rpcSendParams("rpc-auth-jwt-dave"));
     string jwtTask = check (check jwtSent.result.task.id).ensureType();
