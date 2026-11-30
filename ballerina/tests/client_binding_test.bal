@@ -135,3 +135,23 @@ function testJsonRpcClientRejectsAStreamEventWithNeitherResultNorError() returns
     test:assertTrue(check events.next() is record {|StreamResponse value;|});
     test:assertTrue(events.next() is InvalidAgentResponseError, "an event with no payload ends the stream");
 }
+
+// The task id is needed by the operation, not by one binding's URL, so a config without one is refused before anything
+// is sent, with the same error whichever binding the card chose.
+@test:Config {}
+function testClientRefusesAPushConfigWithoutATaskIdTheSameWayOnBothBindings() returns error? {
+    AgentCard rpcCard = stubCard();
+    rpcCard.capabilities.pushNotifications = true;
+    AgentCard restCard = cardAt(tokenStubUrl);
+    restCard.capabilities.pushNotifications = true;
+    foreach AgentCard card in [rpcCard, restCard] {
+        Client c = check new (card);
+        TaskPushNotificationConfig|Error refused = c->createTaskPushNotificationConfig({url: "https://example.com/hook"});
+        if refused !is InvalidRequestError {
+            test:assertFail(string `${c.getBinding()}: expected an InvalidRequestError, got ${refused.toString()}`);
+        }
+        test:assertEquals(refused.message(), "CreateTaskPushNotificationConfig requires config.taskId to be set",
+                c.getBinding());
+        test:assertEquals(refused.detail().code, -32602, c.getBinding());
+    }
+}

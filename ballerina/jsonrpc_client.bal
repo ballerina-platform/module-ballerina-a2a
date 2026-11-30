@@ -446,6 +446,7 @@ public isolated client class JsonRpcClient {
     isolated remote function createTaskPushNotificationConfig(TaskPushNotificationConfig request)
             returns TaskPushNotificationConfig|Error {
         check self.requirePushNotifications("createTaskPushNotificationConfig");
+        _ = check pushConfigTaskId(request);
         map<json>|error params = request.toJson().ensureType();
         if params is error {
             return wrapTransportError(params);

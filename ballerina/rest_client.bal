@@ -864,11 +864,7 @@ public isolated client class RestClient {
             return wrapTransportError(bodyResult);
         }
         map<json> body = applyTenant(bodyResult, effectiveTenant);
-        string? taskId = config?.taskId;
-        if taskId is () {
-            return error InternalError(
-                    "REST binding for \"CreateTaskPushNotificationConfig\" requires config.taskId to be set");
-        }
+        string taskId = check pushConfigTaskId(config);
         string encodedTaskId = check urlEncodeOrWrap(taskId);
         string path = check prefixTenant(string `/tasks/${encodedTaskId}/pushNotificationConfigs`, effectiveTenant);
         json result = check self.restCall("POST", path, body);

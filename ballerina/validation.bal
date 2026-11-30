@@ -46,14 +46,9 @@ isolated function requireNonEmpty(string name, int length, boolean inbound) retu
         return;
     }
     string message = string `${name} is a required array and must contain at least one element`;
-    // Inbound is the agent's fault; outbound is the caller's. InternalError
-    // is this library's catch-all for a client-side precondition failure --
-    // the specification defines no error for one, since section 3.3.2 and
-    // section 5.4 both describe server behaviour, and the same choice is
-    // already made by outboundPartVariantError.
-    return inbound
-        ? invalidAgentResponse(message)
-        : error InternalError(message, message = message);
+    // Inbound is the agent's fault; outbound is the caller's, reported as the
+    // invalid request an agent would answer it with.
+    return inbound ? invalidAgentResponse(message) : invalidRequest(message);
 }
 
 # Validates a Message a caller is about to send.
@@ -66,8 +61,7 @@ isolated function validateOutboundMessage(Message message) returns Error? {
         int variants = countSetPartVariants(part);
         if variants != 1 {
             error variantError = outboundPartVariantError(variants);
-            string m = variantError.message();
-            return error InternalError(m, message = m);
+            return invalidRequest(variantError.message());
         }
     }
 }
@@ -110,6 +104,20 @@ isolated function validatePushConfigId(TaskPushNotificationConfig? config,
     if id is string && id.includes("/") {
         return invalidRequest(string `push notification config id "${id}" must not contain '/'`, idField);
     }
+}
+
+# Reads the task a push-notification config is for. The operation needs the
+# task id whichever binding carries it, so both clients refuse a config without
+# one before sending anything, with the same error.
+#
+# + config - The config the caller is about to register
+# + return - The task id, or an `InvalidRequestError` when the config has none
+isolated function pushConfigTaskId(TaskPushNotificationConfig config) returns string|Error {
+    string? taskId = config?.taskId;
+    if taskId is () {
+        return invalidParams("CreateTaskPushNotificationConfig requires config.taskId to be set", "taskId");
+    }
+    return taskId;
 }
 
 # Validates a Task an agent sent us, and the artifacts and history it carries.
