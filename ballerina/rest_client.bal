@@ -625,7 +625,7 @@ public isolated client class RestClient {
     # + return - A stream of StreamResponse values, or a typed Error for a
     #            non-streaming error response (via toA2AErrorFromRest)
     private isolated function finishSseResponse(http:Response resp) returns stream<StreamResponse, Error?>|Error {
-        if !resp.getContentType().startsWith("text/event-stream") {
+        if !resp.getContentType().toLowerAscii().startsWith("text/event-stream") {
             json|error errBody = resp.getJsonPayload();
             return toA2AErrorFromRest(resp.statusCode, errBody is json ? errBody : (), challengesOf(resp));
         }

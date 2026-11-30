@@ -286,7 +286,7 @@ public isolated client class JsonRpcClient {
         if response.statusCode < 200 || response.statusCode >= 300 {
             return self.httpFailure(response);
         }
-        if response.getContentType().startsWith("text/event-stream") {
+        if response.getContentType().toLowerAscii().startsWith("text/event-stream") {
             return readSseStream(response, jsonRpcId = id);
         }
         json|error payload = response.getJsonPayload();
