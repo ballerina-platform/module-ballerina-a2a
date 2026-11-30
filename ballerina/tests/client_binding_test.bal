@@ -147,11 +147,13 @@ function testClientRefusesAPushConfigWithoutATaskIdTheSameWayOnBothBindings() re
     foreach AgentCard card in [rpcCard, restCard] {
         Client c = check new (card);
         TaskPushNotificationConfig|Error refused = c->createTaskPushNotificationConfig({url: "https://example.com/hook"});
-        if refused !is InvalidRequestError {
-            test:assertFail(string `${c.getBinding()}: expected an InvalidRequestError, got ${refused.toString()}`);
+        if refused is InvalidRequestError {
+            test:assertEquals(refused.message(), "CreateTaskPushNotificationConfig requires config.taskId to be set",
+                    c.getBinding());
+            test:assertEquals(refused.detail().code, -32602, c.getBinding());
+        } else {
+            test:assertFail(string `${c.getBinding()}: expected an InvalidRequestError, got ${
+                refused is error ? refused.message() : "a config"}`);
         }
-        test:assertEquals(refused.message(), "CreateTaskPushNotificationConfig requires config.taskId to be set",
-                c.getBinding());
-        test:assertEquals(refused.detail().code, -32602, c.getBinding());
     }
 }
