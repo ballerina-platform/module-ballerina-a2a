@@ -137,8 +137,8 @@ public isolated function setNextRestSseResponse(http:SseEvent[] events) {
 }
 
 // Scripts the next REST request to receive an SSE stream that plays the
-// given events and then ends with a genuine stream error, simulating a
-// dropped connection — distinct from setNextRestSseResponse, whose events
+// given events and then goes silent until the client's read fails, simulating
+// a dropped connection — distinct from setNextRestSseResponse, whose events
 // simply running out produces a normal, error-free stream end. Used to
 // exercise the reconnect-on-error path of automatic SSE reconnection.
 //
@@ -247,8 +247,8 @@ public isolated function setNextSseResponse(http:SseEvent[] events) {
 }
 
 // Scripts the next JSON-RPC request to receive an SSE stream that plays the
-// given events and then ends with a genuine stream error, simulating a
-// dropped connection — distinct from setNextSseResponse, whose events
+// given events and then goes silent until the client's read fails, simulating
+// a dropped connection — distinct from setNextSseResponse, whose events
 // simply running out produces a normal, error-free stream end (proven by
 // testSendMessageStreamPausesAtInputRequiredThenResumes). Used to exercise
 // the reconnect-on-error path of automatic SSE reconnection.
@@ -259,11 +259,19 @@ public isolated function setNextSseResponseThenDrop(http:SseEvent[] events) {
     }
 }
 
-// A synthetic SSE source that replays a fixed list of events, then yields a
-// stream error instead of ending cleanly — used by
-// setNextSseResponseThenDrop to simulate a dropped connection at the wire
-// level, since a plain array-backed stream (events.toStream()) has no way
-// to end with anything but a clean, error-free close.
+// How long a test client waits on a silent stream before its read fails, and
+// how long the mock stays silent after its scripted events: longer, so the read
+// fails. A client built for a drop test passes `clientConfig = {timeout:
+// DROP_CLIENT_TIMEOUT}`.
+const decimal DROP_CLIENT_TIMEOUT = 1;
+const decimal DROP_SILENCE = 3;
+
+// A synthetic SSE source that replays a fixed list of events, then goes silent
+// for longer than the client waits, so the client's read of the connection
+// fails: a dropped connection as the client sees it. Ending the source with an
+// error would not do: ballerina/http then writes an `event: error` frame, the
+// server's own report of a failed stream, which the client rightly does not
+// reconnect for.
 isolated class DropAfterEventsGenerator {
     private final http:SseEvent[] & readonly events;
     private int idx = 0;
@@ -279,7 +287,8 @@ isolated class DropAfterEventsGenerator {
             self.idx += 1;
         }
         if i >= self.events.length() {
-            return error("simulated connection drop");
+            runtime:sleep(DROP_SILENCE);
+            return;
         }
         return {value: self.events[i]};
     }

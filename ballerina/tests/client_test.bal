@@ -1165,7 +1165,7 @@ function testSendMessageStreamReconnectsOnDrop() returns error? {
         {'event: "message", data: taskJson("task-1")},
         {'event: "message", data: statusUpdateJson("task-1", "TASK_STATE_WORKING")}
     ]);
-    RestClient c = check new (getServerBaseUrl(), maxReconnectAttempts = 1);
+    RestClient c = check new (getServerBaseUrl(), clientConfig = {timeout: DROP_CLIENT_TIMEOUT}, maxReconnectAttempts = 1);
     Message msg = {messageId: "m1", role: ROLE_USER, parts: [{text: "hi"}]};
     stream<StreamResponse, error?> s = check c->sendStreamingMessage({message: msg});
     StreamResponse first = check expectValue(s.next());
@@ -1193,7 +1193,7 @@ function testSendMessageStreamDoesNotReconnectByDefault() returns error? {
         {'event: "message", data: taskJson("task-1")},
         {'event: "message", data: statusUpdateJson("task-1", "TASK_STATE_WORKING")}
     ]);
-    RestClient c = check new (getServerBaseUrl());
+    RestClient c = check new (getServerBaseUrl(), clientConfig = {timeout: DROP_CLIENT_TIMEOUT});
     Message msg = {messageId: "m2", role: ROLE_USER, parts: [{text: "hi"}]};
     stream<StreamResponse, error?> s = check c->sendStreamingMessage({message: msg});
 
@@ -1224,7 +1224,7 @@ function testSendMessageStreamDoesNotReconnectAfterBareMessage() returns error? 
     setNextRestSseResponseThenDrop([
         {'event: "message", data: messageJson("reply-1")}
     ]);
-    RestClient c = check new (getServerBaseUrl(), maxReconnectAttempts = 1);
+    RestClient c = check new (getServerBaseUrl(), clientConfig = {timeout: DROP_CLIENT_TIMEOUT}, maxReconnectAttempts = 1);
     Message msg = {messageId: "m5", role: ROLE_USER, parts: [{text: "hi"}]};
     stream<StreamResponse, error?> s = check c->sendStreamingMessage({message: msg});
 
@@ -1252,7 +1252,7 @@ function testSubscribeToTaskReconnectsOnDrop() returns error? {
     setNextRestSseResponseThenDrop([
         {'event: "message", data: statusUpdateJson("task-7", "TASK_STATE_WORKING")}
     ]);
-    RestClient c = check new (getServerBaseUrl(), maxReconnectAttempts = 1);
+    RestClient c = check new (getServerBaseUrl(), clientConfig = {timeout: DROP_CLIENT_TIMEOUT}, maxReconnectAttempts = 1);
     stream<StreamResponse, error?> s = check c->subscribeToTask({id: "task-7"});
 
     StreamResponse first = check expectValue(s.next());
@@ -1283,7 +1283,7 @@ function testSubscribeToTaskReconnectPreservesPerCallTenant() returns error? {
     setNextRestSseResponseThenDrop([
         {'event: "message", data: statusUpdateJson("task-10", "TASK_STATE_WORKING")}
     ]);
-    RestClient c = check new (getServerBaseUrl(), maxReconnectAttempts = 1);
+    RestClient c = check new (getServerBaseUrl(), clientConfig = {timeout: DROP_CLIENT_TIMEOUT}, maxReconnectAttempts = 1);
     stream<StreamResponse, error?> s = check c->subscribeToTask({id: "task-10", tenant: "acme-corp"});
 
     StreamResponse first = check expectValue(s.next());
@@ -1311,7 +1311,7 @@ function testSendMessageStreamGivesUpAfterExhaustingReconnectAttempts() returns 
         {'event: "message", data: taskJson("task-8")},
         {'event: "message", data: statusUpdateJson("task-8", "TASK_STATE_WORKING")}
     ]);
-    RestClient c = check new (getServerBaseUrl(), maxReconnectAttempts = 1);
+    RestClient c = check new (getServerBaseUrl(), clientConfig = {timeout: DROP_CLIENT_TIMEOUT}, maxReconnectAttempts = 1);
     Message msg = {messageId: "m6", role: ROLE_USER, parts: [{text: "hi"}]};
     stream<StreamResponse, error?> s = check c->sendStreamingMessage({message: msg});
 
@@ -1350,7 +1350,7 @@ function testSendMessageStreamGivesUpWhenEveryReconnectAttemptFails() returns er
         {'event: "message", data: taskJson("task-9")},
         {'event: "message", data: statusUpdateJson("task-9", "TASK_STATE_WORKING")}
     ]);
-    RestClient c = check new (getServerBaseUrl(), maxReconnectAttempts = 2);
+    RestClient c = check new (getServerBaseUrl(), clientConfig = {timeout: DROP_CLIENT_TIMEOUT}, maxReconnectAttempts = 2);
     Message msg = {messageId: "m7", role: ROLE_USER, parts: [{text: "hi"}]};
     stream<StreamResponse, error?> s = check c->sendStreamingMessage({message: msg});
 
