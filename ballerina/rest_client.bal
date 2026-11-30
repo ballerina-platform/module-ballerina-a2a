@@ -449,7 +449,7 @@ public isolated client class RestClient {
     #            http:Client cannot be created -- including when the initial
     #            OAuth2 token cannot be obtained (a wrong client secret, an
     #            unreachable token endpoint)
-    public isolated function init(AgentCard|string agent, *ClientConfiguration config) returns Error? {
+    public isolated function init(string|AgentCard agent, *ClientConfiguration config) returns Error? {
         AgentCard card = agent is string
             ? check resolveAgentCard(agent, config.headers, clientConfig = config.clientConfig)
             : agent;

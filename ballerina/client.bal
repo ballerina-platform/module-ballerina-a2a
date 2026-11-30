@@ -152,7 +152,7 @@ public isolated client class Client {
     # + return - A typed Error: from resolveAgentCard, when the card offers no
     #            binding this client speaks, or from the chosen binding's own
     #            construction
-    public isolated function init(AgentCard|string agent, *ClientConfiguration config) returns Error? {
+    public isolated function init(string|AgentCard agent, *ClientConfiguration config) returns Error? {
         AgentCard card = agent is string
             ? check resolveAgentCard(agent, config.headers, clientConfig = config.clientConfig)
             : agent;
