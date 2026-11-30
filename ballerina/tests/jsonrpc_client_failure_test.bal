@@ -106,6 +106,15 @@ service /rpc on jsonRpcStubListener {
             "forbidden" => {
                 return stubJson({"error": {"code": 403, "status": "PERMISSION_DENIED", "message": "no"}}, 403);
             }
+            // A server or middleware that wraps an auth failure in a JSON-RPC error envelope.
+            "unauthorized-envelope" => {
+                http:Response denied = stubJson(stubErrorEnvelope(id, {code: -32600, message: "unauthorized"}), 401);
+                denied.setHeader("WWW-Authenticate", "Bearer realm=\"stub\"");
+                return denied;
+            }
+            "forbidden-envelope" => {
+                return stubJson(stubErrorEnvelope(id, {code: -32600, message: "forbidden"}), 403);
+            }
             "http-rpc-error" => {
                 return stubJson(stubErrorEnvelope(id, {code: -32001, message: "gone"}), 500);
             }
@@ -135,6 +144,15 @@ service /rpc on jsonRpcStubListener {
             }
             "rpc-internal" => {
                 return stubJson(stubErrorEnvelope(id, {code: -32603, message: "internal"}));
+            }
+            "rpc-invalid-params" => {
+                return stubJson(stubErrorEnvelope(id, {code: -32602, message: "bad params"}));
+            }
+            "rpc-invalid-request" => {
+                return stubJson(stubErrorEnvelope(id, {code: -32600, message: "bad request"}));
+            }
+            "rpc-method-not-found" => {
+                return stubJson(stubErrorEnvelope(id, {code: -32601, message: "no such method"}));
             }
             "rpc-no-code" => {
                 return stubJson(stubErrorEnvelope(id, {message: "no code"}));
@@ -267,6 +285,23 @@ function testJsonRpcClientMapsAnAuthorizationFailure() returns error? {
     test:assertTrue(stubGet("forbidden") is AuthorizationError);
 }
 
+// The status types an auth failure even inside a JSON-RPC error envelope, as on the HTTP+JSON binding, and the
+// envelope's message and the challenges are kept.
+@test:Config {}
+function testJsonRpcClientMapsAnAuthFailureInsideAnErrorEnvelopeByItsStatus() returns error? {
+    Task|Error|error result = stubGet("unauthorized-envelope");
+    if result is AuthenticationError {
+        test:assertEquals(result.detail().code, 401);
+        test:assertEquals(result.message(), "unauthorized");
+        test:assertEquals(result.detail()?.data, {"wwwAuthenticate": ["Bearer realm=\"stub\""]});
+    } else {
+        test:assertFail(string `a 401 in an error envelope must be a2a:AuthenticationError, got ${
+            result is error ? result.toString() : "a task"}`);
+    }
+    Task|Error|error forbidden = stubGet("forbidden-envelope");
+    test:assertTrue(forbidden is AuthorizationError, "a 403 in an error envelope must be a2a:AuthorizationError");
+}
+
 @test:Config {}
 function testJsonRpcClientMapsAnHttpFailureToInternalError() returns error? {
     Task|Error|error result = stubGet("server-error");
@@ -299,7 +334,15 @@ function testJsonRpcClientMapsTheErrorObjectByItsCode() returns error? {
         test:assertFail("-32001 must be a2a:TaskNotFoundError");
     }
     Task|Error|error internal = stubGet("rpc-internal");
-    test:assertTrue(internal is InternalError && internal.detail().code == -32603);
+    test:assertTrue(internal is InternalError && internal !is InvalidRequestError && internal !is MethodNotFoundError
+            && internal.detail().code == -32603);
+    Task|Error|error badParams = stubGet("rpc-invalid-params");
+    test:assertTrue(badParams is InvalidRequestError && badParams.detail().code == -32602);
+    Task|Error|error badRequest = stubGet("rpc-invalid-request");
+    test:assertTrue(badRequest is InvalidRequestError && badRequest.detail().code == -32600);
+    Task|Error|error noMethod = stubGet("rpc-method-not-found");
+    test:assertTrue(noMethod is MethodNotFoundError && noMethod.detail().code == -32601);
+    test:assertTrue(noMethod is InternalError, "both kinds still match InternalError");
     test:assertTrue(stubGet("rpc-no-code") is InvalidAgentResponseError, "an error object needs a code");
 }
 

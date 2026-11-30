@@ -228,12 +228,19 @@ public isolated client class JsonRpcClient {
 
     # An HTTP error, mapped as the HTTP+JSON binding maps it: authentication and
     # authorization failures are the only errors the JSON-RPC wire reports
-    # outside the envelope.
+    # outside the envelope. A 401 or 403 is typed by its status even when the
+    # server or a middleware wraps it in an error envelope, so it stays an
+    # `AuthenticationError` (with its `WWW-Authenticate` challenges) or an
+    # `AuthorizationError` on both bindings; the envelope's `error.message` is
+    # still its message.
     #
     # + response - A response whose status is not 2xx
     # + return - The typed Error
     private isolated function httpFailure(http:Response response) returns Error {
         json|error body = response.getJsonPayload();
+        if response.statusCode == http:STATUS_UNAUTHORIZED || response.statusCode == http:STATUS_FORBIDDEN {
+            return toA2AErrorFromRest(response.statusCode, body is json ? body : (), challengesOf(response));
+        }
         if body is map<json> && body["error"] is map<json> && body.hasKey("jsonrpc") {
             // An error envelope is read like any other response, so a malformed one is not mapped to a typed error.
             Error? malformed = checkEnvelope(body, "JSON-RPC error response");
