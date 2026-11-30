@@ -85,14 +85,18 @@ class A2aStreamGenerator {
 
             // The HTTP+JSON binding signals a mid-stream error via a named
             // "error" SSE frame, whose data is a REST error payload -- not a
-            // StreamResponse at all. A frame with no JSON body is not the agent's
-            // error: it is how the HTTP layer reports a stream that failed under it,
-            // so it is a dropped connection.
+            // StreamResponse at all. A frame whose data is not JSON is written by
+            // the agent's server too: a Ballerina service whose event stream
+            // returns an error sends `event: error` with the error's message as
+            // the data. Either way the agent's stream failed while the connection
+            // held, so the stream ends with the agent's error and is not reopened;
+            // only a failure reading the connection (above) is a dropped stream.
             if chunk.value.'event == "error" {
                 json|error errBody = data.fromJsonString();
                 if errBody is error {
                     self.closed = true;
-                    return streamDropped(error(string `the stream ended with an error event: ${data}`));
+                    string message = string `the agent's event stream failed: ${data}`;
+                    return error InternalError(message, message = message, code = -32603);
                 }
                 if self.jsonRpcId is () {
                     self.closed = true;

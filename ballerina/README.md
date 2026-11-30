@@ -148,6 +148,8 @@ Pass `maxReconnectAttempts` to have a dropped connection resubscribe automatical
 final a2a:Client agent = check new ("https://agent.example.com", maxReconnectAttempts = 3);
 ```
 
+A dropped connection is a failure reading it: the connection closes or times out before the agent ends the stream. An error the agent sends ends the stream without a reconnect, whether it is an A2A error or a plain `event: error` frame from the agent's server, and reaches the caller as an `a2a:Error`. Reconnecting there could let a successful resubscription hide the failure.
+
 Per specification section 3.1.6 a resubscription replays the task's current state, so no event is lost across a reconnect — only possibly repeated. Callers already have to tolerate duplicate and out-of-order status updates, so this adds no new burden.
 
 When the Agent Card says the agent does not support streaming, `sendStreamingMessage` degrades to a single unary call wrapped as a one-event stream instead of opening a connection the server would reject. `subscribeToTask` has no unary equivalent, so it fails with `UnsupportedOperationError`.
