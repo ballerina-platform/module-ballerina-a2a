@@ -32,7 +32,9 @@ A `Client` is cheap to construct and needs no teardown — there is deliberately
 
 ```ballerina
 final a2a:Client agent = check new ("https://agent.example.com");
-string binding = agent.getBinding(); // "JSONRPC" or "HTTP+JSON"
+if agent.getBinding() == a2a:JSONRPC {
+    // or a2a:HTTP_JSON
+}
 ```
 
 `a2a:JsonRpcClient` and `a2a:RestClient` speak one binding each. Reach for them to insist on a binding, for example to test an agent's JSON-RPC interface specifically; they take the same arguments and have the same operations.

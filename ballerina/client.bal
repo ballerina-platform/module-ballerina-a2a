@@ -115,7 +115,12 @@ type ClientOperations isolated client object {
 };
 
 # The bindings `a2a:Client` can speak. A card that offers only another one (gRPC) cannot be called by it.
-public type ClientBinding "JSONRPC"|"HTTP+JSON";
+public enum ClientBinding {
+    # JSON-RPC 2.0 over HTTP
+    JSONRPC = "JSONRPC",
+    # HTTP+JSON (REST)
+    HTTP_JSON = "HTTP+JSON"
+}
 
 # An A2A protocol client for a remote agent, over whichever binding its Agent
 # Card offers.
