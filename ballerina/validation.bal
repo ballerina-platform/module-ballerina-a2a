@@ -38,25 +38,42 @@
 #
 # + name - The field's dotted name, for the message
 # + length - The array's actual length
-# + inbound - True when validating what an agent sent, false for what a caller
-#             is about to send
+# + side - Whose array it is: what a remote agent sent (`RECEIVED`), what a
+#          caller is about to send (`SENDING`), or what this server's own agent
+#          produced (`PRODUCED`)
 # + return - An error when the array is empty, otherwise nil
-isolated function requireNonEmpty(string name, int length, boolean inbound) returns Error? {
+isolated function requireNonEmpty(string name, int length, ValidationSide side) returns Error? {
     if length > 0 {
         return;
     }
     string message = string `${name} is a required array and must contain at least one element`;
-    // Inbound is the agent's fault; outbound is the caller's, reported as the
-    // invalid request an agent would answer it with.
-    return inbound ? invalidAgentResponse(message) : invalidRequest(message);
+    match side {
+        RECEIVED => {
+            // The remote agent's fault.
+            return invalidAgentResponse(message);
+        }
+        SENDING => {
+            // The caller's, reported as the invalid request an agent would answer it with.
+            return invalidRequest(message);
+        }
+    }
+    // This server's own agent's bug: a failure of the agent, served as a 500, not the caller's malformed request.
+    return error InternalError(message, message = message);
 }
+
+// Whose data `requireNonEmpty` checks, which decides whose fault an empty array is.
+type ValidationSide RECEIVED|SENDING|PRODUCED;
+
+const RECEIVED = "RECEIVED";
+const SENDING = "SENDING";
+const PRODUCED = "PRODUCED";
 
 # Validates a Message a caller is about to send.
 #
 # + message - The message to check
 # + return - An error when it violates a specification requirement
 isolated function validateOutboundMessage(Message message) returns Error? {
-    check requireNonEmpty("Message.parts", message.parts.length(), false);
+    check requireNonEmpty("Message.parts", message.parts.length(), SENDING);
     foreach Part part in message.parts {
         int variants = countSetPartVariants(part);
         if variants != 1 {
@@ -126,9 +143,9 @@ isolated function pushConfigTaskId(TaskPushNotificationConfig config) returns st
 # + return - An error when it violates a specification requirement
 isolated function validateInboundTask(Task task) returns Error? {
     foreach Artifact artifact in task.artifacts ?: [] {
-        check requireNonEmpty("Artifact.parts", artifact.parts.length(), true);
+        check requireNonEmpty("Artifact.parts", artifact.parts.length(), RECEIVED);
     }
     foreach Message historyMessage in task.history ?: [] {
-        check requireNonEmpty("Message.parts", historyMessage.parts.length(), true);
+        check requireNonEmpty("Message.parts", historyMessage.parts.length(), RECEIVED);
     }
 }

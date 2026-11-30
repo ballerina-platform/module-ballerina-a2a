@@ -89,6 +89,7 @@ listener RestListener extendedCardListener = new (EXTENDED_CARD_TEST_PORT, auth 
 // - "ping": a direct Message reply, no task at all.
 // - "ask": pauses at TASK_STATE_INPUT_REQUIRED, for continuation tests.
 // - "boom": execute returns an a2a:Error directly.
+// - "empty-artifact": execute adds an artifact with no parts, an agent bug.
 // - "panic": execute panics, for driveTask's own `trap` to catch.
 // - "paced:<key>": blocks at each of three checkpoints on the Gate
 //   registered under <key> (see testutil.bal's registerGate), for
@@ -132,6 +133,12 @@ isolated class EchoAgent {
         if text == "boom" {
             string msg = "agent exploded";
             return error InternalError(msg, message = msg);
+        }
+        if text == "empty-artifact" {
+            check updater.working();
+            check updater.addArtifact([]);
+            check updater.complete();
+            return;
         }
         if text == "panic" {
             panic error("agent panicked");
@@ -499,6 +506,22 @@ function testServerRoundTripAgentErrorFailsTask() returns error? {
     Message? statusMessage = finished.status?.message;
     test:assertTrue(statusMessage is Message, "the failure must be recorded as the task's status message");
     test:assertEquals((<Message>statusMessage).parts[0]?.text, "agent exploded");
+}
+
+// An agent that adds an artifact with no parts has a bug of its own: the caller gets a 500 INTERNAL_ERROR, not a 400
+// saying its request was malformed.
+@test:Config {}
+function testServerRoundTripAnEmptyArtifactFromTheAgentIsAnInternalError() returns error? {
+    ClientOperations c = check echoClient();
+    Task|Message|Error result = c->sendMessage({
+        message: {messageId: "m-empty", role: ROLE_USER, parts: [{text: "empty-artifact"}]}
+    });
+    if result is InternalError {
+        test:assertFalse(result is InvalidRequestError, "the agent's own bug is not the caller's invalid request");
+        test:assertEquals(result.detail().code, -32603, "served as INTERNAL_ERROR");
+    } else {
+        test:assertFail("an empty artifact from the agent must fail the call with an a2a:InternalError");
+    }
 }
 
 @test:Config {}
