@@ -246,10 +246,10 @@ public isolated function resolveAgentCard(
 # The A2A transport bindings this library knows how to name.
 #
 # Not public: a caller selects a binding by choosing a client type, never by
-# naming one. Only HTTP+JSON is implemented in this release; the other two
-# are recognised so that a card declaring them can be read and reported on
-# rather than mistaken for malformed.
-type TransportBinding "JSONRPC"|"HTTP+JSON"|"GRPC";
+# naming one. The bindings a client speaks are `ClientBinding`, written only
+# there so the two types cannot drift apart; gRPC is recognised so that a card
+# declaring it can be read and reported on rather than mistaken for malformed.
+type TransportBinding ClientBinding|"GRPC";
 
 // Named, not public -- same reasoning as TransportBinding itself: these
 // exist so call sites don't repeat the bare string literals, not to give
