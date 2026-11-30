@@ -292,7 +292,7 @@ The nine are `TaskNotFoundError`, `TaskNotCancelableError`, `UnsupportedOperatio
 
 Two more describe a rejected request rather than a failed operation: `AuthenticationError` (401) and `AuthorizationError` (403), see [section 4.4](#44-when-the-agent-rejects-the-credentials).
 
-Anything the protocol does not name — a dropped connection, a malformed body, a response that does not match its declared shape, or a precondition this client checks before sending — surfaces as `InternalError`. No operation returns a bare, unmatchable `error`.
+Anything the protocol does not name — a dropped connection, a malformed body, a response that does not match its declared shape — surfaces as `InternalError`. Two kinds of it say the agent refused the request, so sending it again fails the same way: `InvalidRequestError` for a malformed request or invalid parameters (JSON-RPC -32600 and -32602, also what this client's own checks before sending return), and `MethodNotFoundError` for an operation the agent does not implement (-32601). A check for `InternalError` matches both. No operation returns a bare, unmatchable `error`.
 
 ## 7. Serving an agent
 

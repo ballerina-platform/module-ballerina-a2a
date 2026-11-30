@@ -97,8 +97,25 @@ public type AuthorizationError distinct Error;
 # - a client-side precondition failure, caught before any request is sent
 #
 # Match one of the nine for a specific protocol condition; this one means
-# something failed that the protocol does not describe.
+# something failed that the protocol does not describe. Two kinds of it name a
+# request the agent refused rather than a failure: `InvalidRequestError` and
+# `MethodNotFoundError`.
 public type InternalError distinct Error;
+
+# The request was malformed or its parameters invalid: the standard JSON-RPC
+# codes -32600 (invalid request) and -32602 (invalid params), and the REST
+# reasons `INVALID_REQUEST` and `INVALID_PARAMS`. The client's own checks before
+# sending report this too. Sending the same request again fails the same way.
+#
+# A kind of `InternalError`, so a check for `InternalError` still matches it.
+# `ErrorDetail.code` tells the two codes apart.
+public type InvalidRequestError distinct InternalError;
+
+# The agent does not implement the requested method: the standard JSON-RPC code
+# -32601 and the REST reason `METHOD_NOT_FOUND`.
+#
+# A kind of `InternalError`, so a check for `InternalError` still matches it.
+public type MethodNotFoundError distinct InternalError;
 
 # Builds a client-side InvalidAgentResponseError with the same JSON-RPC
 # code (-32006) `toA2AErrorFromRest` already uses for this case. Every
@@ -116,27 +133,27 @@ isolated function invalidAgentResponse(string message) returns InvalidAgentRespo
 # is not JSON, does not match the operation's request type, or carries a
 # malformed part.
 #
-# Specification section 5.4 names no A2A error type for this, and this library
-# deliberately adds none (see `InternalError`). It is `InternalError` carrying
-# the standard JSON-RPC "invalid request" code (-32600), the same pairing
-# `toA2AErrorFromRest` decodes for the `INVALID_REQUEST` reason. On the wire it
-# is a 400, not a 500: the caller's request was the problem, not the agent.
+# Specification section 5.4 names no A2A error type for this. It is
+# `InvalidRequestError` carrying the standard JSON-RPC "invalid request" code
+# (-32600), the same pairing `toA2AErrorFromRest` decodes for the
+# `INVALID_REQUEST` reason. On the wire it is a 400, not a 500: the caller's
+# request was the problem, not the agent.
 #
 # + message - What specifically was wrong with the request
 # + fieldName - The request field at fault, when one is; recorded as
 #               `data.field` (see `fieldViolationsOf`)
-# + return - An `InternalError` with code -32600
-isolated function invalidRequest(string message, string? fieldName = ()) returns InternalError {
+# + return - An `InvalidRequestError` with code -32600
+isolated function invalidRequest(string message, string? fieldName = ()) returns InvalidRequestError {
     if fieldName is string {
-        return error InternalError(message, message = message, code = -32600, data = {"field": fieldName});
+        return error InvalidRequestError(message, message = message, code = -32600, data = {"field": fieldName});
     }
-    return error InternalError(message, message = message, code = -32600);
+    return error InvalidRequestError(message, message = message, code = -32600);
 }
 
 # Builds the error for a request that names something this server does not
 # serve: a parameter (such as a tenant) whose value is not one it accepts.
 #
-# Like `invalidRequest`, this is `InternalError` carrying a standard JSON-RPC
+# Like `invalidRequest`, this is `InvalidRequestError` carrying a standard JSON-RPC
 # code (-32602, "invalid params"), which `errorBindingFor` serves as a 400 and
 # `toA2AErrorFromRest` decodes for the `INVALID_PARAMS` reason. The
 # specification's validation errors are 400 (section 3.3.2); a 500 would say the
@@ -145,12 +162,12 @@ isolated function invalidRequest(string message, string? fieldName = ()) returns
 # + message - What specifically was wrong with the parameter
 # + fieldName - The parameter at fault, when one is; recorded as
 #               `data.field` (see `fieldViolationsOf`)
-# + return - An `InternalError` with code -32602
-isolated function invalidParams(string message, string? fieldName = ()) returns InternalError {
+# + return - An `InvalidRequestError` with code -32602
+isolated function invalidParams(string message, string? fieldName = ()) returns InvalidRequestError {
     if fieldName is string {
-        return error InternalError(message, message = message, code = -32602, data = {"field": fieldName});
+        return error InvalidRequestError(message, message = message, code = -32602, data = {"field": fieldName});
     }
-    return error InternalError(message, message = message, code = -32602);
+    return error InvalidRequestError(message, message = message, code = -32602);
 }
 
 # The `google.rpc.BadRequest` field violations a validation error carries.
@@ -179,16 +196,16 @@ isolated function fieldViolationsOf(Error err) returns json[]? {
 # Builds the error for a request that names no A2A operation, such as a task
 # path whose suffix is neither `:cancel` nor `:subscribe`.
 #
-# `InternalError` carrying the JSON-RPC "method not found" code (-32601), which
+# `MethodNotFoundError` carrying the JSON-RPC "method not found" code (-32601), which
 # `errorBindingFor` serves as a 404 and `toA2AErrorFromRest` already decodes for
 # the `METHOD_NOT_FOUND` reason. The specification names no error for an unknown
 # route; what it does fix is that a 5xx is for system failures, and a caller's
 # own mistake is not one.
 #
 # + message - Which method and path had no operation
-# + return - An `InternalError` with code -32601
-isolated function methodNotFound(string message) returns InternalError {
-    return error InternalError(message, message = message, code = -32601);
+# + return - A `MethodNotFoundError` with code -32601
+isolated function methodNotFound(string message) returns MethodNotFoundError {
+    return error MethodNotFoundError(message, message = message, code = -32601);
 }
 
 # Wraps a raw, untyped error (a connection failure from `ballerina/http`/
@@ -273,6 +290,12 @@ isolated function toA2AErrorFromJsonRpc(int code, string message, json? data = (
         -32009 => {
             return error VersionNotSupportedError(message, message = message, code = code, data = data);
         }
+        -32600|-32602 => {
+            return error InvalidRequestError(message, message = message, code = code, data = data);
+        }
+        -32601 => {
+            return error MethodNotFoundError(message, message = message, code = code, data = data);
+        }
     }
     return error InternalError(message, message = message, code = code, data = data);
 }
@@ -329,13 +352,13 @@ isolated function toA2AErrorFromRest(int statusCode, json? body, string[] challe
                 return error VersionNotSupportedError(message, message = message, code = -32009, data = data);
             }
             "INVALID_PARAMS" => {
-                return error InternalError(message, message = message, code = -32602, data = data);
+                return error InvalidRequestError(message, message = message, code = -32602, data = data);
             }
             "INVALID_REQUEST" => {
-                return error InternalError(message, message = message, code = -32600, data = data);
+                return error InvalidRequestError(message, message = message, code = -32600, data = data);
             }
             "METHOD_NOT_FOUND" => {
-                return error InternalError(message, message = message, code = -32601, data = data);
+                return error MethodNotFoundError(message, message = message, code = -32601, data = data);
             }
             "INTERNAL_ERROR" => {
                 return error InternalError(message, message = message, code = -32603, data = data);
