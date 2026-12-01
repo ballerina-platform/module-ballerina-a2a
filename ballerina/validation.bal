@@ -38,36 +38,47 @@
 #
 # + name - The field's dotted name, for the message
 # + length - The array's actual length
-# + inbound - True when validating what an agent sent, false for what a caller
-#             is about to send
+# + side - Whose array it is: what a remote agent sent (`RECEIVED`), what a
+#          caller is about to send (`SENDING`), or what this server's own agent
+#          produced (`PRODUCED`)
 # + return - An error when the array is empty, otherwise nil
-isolated function requireNonEmpty(string name, int length, boolean inbound) returns Error? {
+isolated function requireNonEmpty(string name, int length, ValidationSide side) returns Error? {
     if length > 0 {
         return;
     }
     string message = string `${name} is a required array and must contain at least one element`;
-    // Inbound is the agent's fault; outbound is the caller's. InternalError
-    // is this library's catch-all for a client-side precondition failure --
-    // the specification defines no error for one, since section 3.3.2 and
-    // section 5.4 both describe server behaviour, and the same choice is
-    // already made by outboundPartVariantError.
-    return inbound
-        ? invalidAgentResponse(message)
-        : error InternalError(message, message = message);
+    match side {
+        RECEIVED => {
+            // The remote agent's fault.
+            return invalidAgentResponse(message);
+        }
+        SENDING => {
+            // The caller's, reported as the invalid request an agent would answer it with.
+            return invalidRequest(message);
+        }
+    }
+    // This server's own agent's bug: a failure of the agent, served as a 500, not the caller's malformed request.
+    return error InternalError(message, message = message);
 }
+
+// Whose data `requireNonEmpty` checks, which decides whose fault an empty array is.
+type ValidationSide RECEIVED|SENDING|PRODUCED;
+
+const RECEIVED = "RECEIVED";
+const SENDING = "SENDING";
+const PRODUCED = "PRODUCED";
 
 # Validates a Message a caller is about to send.
 #
 # + message - The message to check
 # + return - An error when it violates a specification requirement
 isolated function validateOutboundMessage(Message message) returns Error? {
-    check requireNonEmpty("Message.parts", message.parts.length(), false);
+    check requireNonEmpty("Message.parts", message.parts.length(), SENDING);
     foreach Part part in message.parts {
         int variants = countSetPartVariants(part);
         if variants != 1 {
             error variantError = outboundPartVariantError(variants);
-            string m = variantError.message();
-            return error InternalError(m, message = m);
+            return invalidRequest(variantError.message());
         }
     }
 }
@@ -112,15 +123,29 @@ isolated function validatePushConfigId(TaskPushNotificationConfig? config,
     }
 }
 
+# Reads the task a push-notification config is for. The operation needs the
+# task id whichever binding carries it, so both clients refuse a config without
+# one before sending anything, with the same error.
+#
+# + config - The config the caller is about to register
+# + return - The task id, or an `InvalidRequestError` when the config has none
+isolated function pushConfigTaskId(TaskPushNotificationConfig config) returns string|Error {
+    string? taskId = config?.taskId;
+    if taskId is () {
+        return invalidParams("CreateTaskPushNotificationConfig requires config.taskId to be set", "taskId");
+    }
+    return taskId;
+}
+
 # Validates a Task an agent sent us, and the artifacts and history it carries.
 #
 # + task - The decoded task
 # + return - An error when it violates a specification requirement
 isolated function validateInboundTask(Task task) returns Error? {
     foreach Artifact artifact in task.artifacts ?: [] {
-        check requireNonEmpty("Artifact.parts", artifact.parts.length(), true);
+        check requireNonEmpty("Artifact.parts", artifact.parts.length(), RECEIVED);
     }
     foreach Message historyMessage in task.history ?: [] {
-        check requireNonEmpty("Message.parts", historyMessage.parts.length(), true);
+        check requireNonEmpty("Message.parts", historyMessage.parts.length(), RECEIVED);
     }
 }

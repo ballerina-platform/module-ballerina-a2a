@@ -143,7 +143,7 @@ public isolated class TaskUpdater {
     # + return - An `a2a:Error` if `parts` is empty or the store refused the
     #            update (for example, because the task was canceled)
     public isolated function addArtifact(Part[] parts, string? name = ()) returns Error? {
-        check requireNonEmpty("Artifact.parts", parts.length(), false);
+        check requireNonEmpty("Artifact.parts", parts.length(), PRODUCED);
         Artifact artifact = {artifactId: uuid:createType4AsString(), parts};
         if name is string {
             artifact.name = name;

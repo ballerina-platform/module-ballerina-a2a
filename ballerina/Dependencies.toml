@@ -10,7 +10,7 @@ distribution-version = "2201.14.0"
 [[package]]
 org = "ballerina"
 name = "a2a"
-version = "0.8.0"
+version = "1.0.0"
 dependencies = [
 	{org = "ballerina", name = "auth"},
 	{org = "ballerina", name = "crypto"},

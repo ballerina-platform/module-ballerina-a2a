@@ -414,7 +414,7 @@ public type ClientConfiguration record {|
 # Each method's `+ return` names the `a2a:Error` subtype a protocol failure
 # produces; a transport or decode failure comes back as `a2a:InternalError`.
 public isolated client class RestClient {
-    *Client;
+    *ClientOperations;
 
     private final http:Client httpClient;
     private final map<string> & readonly defaultHeaders;
@@ -449,14 +449,14 @@ public isolated client class RestClient {
     #            http:Client cannot be created -- including when the initial
     #            OAuth2 token cannot be obtained (a wrong client secret, an
     #            unreachable token endpoint)
-    public isolated function init(AgentCard|string agent, *ClientConfiguration config) returns Error? {
+    public isolated function init(string|AgentCard agent, *ClientConfiguration config) returns Error? {
         AgentCard card = agent is string
             ? check resolveAgentCard(agent, config.headers, clientConfig = config.clientConfig)
             : agent;
         string serviceUrl = check primaryUrl(card, HTTP_JSON);
         string? effectiveTenant = config.tenant;
         if effectiveTenant is () {
-            AgentInterface|error iface = selectInterface(card, HTTP_JSON);
+            AgentInterface|error iface = selectV1Interface(card, HTTP_JSON);
             if iface is AgentInterface {
                 effectiveTenant = iface?.tenant;
             }
@@ -625,7 +625,7 @@ public isolated client class RestClient {
     # + return - A stream of StreamResponse values, or a typed Error for a
     #            non-streaming error response (via toA2AErrorFromRest)
     private isolated function finishSseResponse(http:Response resp) returns stream<StreamResponse, Error?>|Error {
-        if !resp.getContentType().startsWith("text/event-stream") {
+        if !resp.getContentType().toLowerAscii().startsWith("text/event-stream") {
             json|error errBody = resp.getJsonPayload();
             return toA2AErrorFromRest(resp.statusCode, errBody is json ? errBody : (), challengesOf(resp));
         }
@@ -864,11 +864,7 @@ public isolated client class RestClient {
             return wrapTransportError(bodyResult);
         }
         map<json> body = applyTenant(bodyResult, effectiveTenant);
-        string? taskId = config?.taskId;
-        if taskId is () {
-            return error InternalError(
-                    "REST binding for \"CreateTaskPushNotificationConfig\" requires config.taskId to be set");
-        }
+        string taskId = check pushConfigTaskId(config);
         string encodedTaskId = check urlEncodeOrWrap(taskId);
         string path = check prefixTenant(string `/tasks/${encodedTaskId}/pushNotificationConfigs`, effectiveTenant);
         json result = check self.restCall("POST", path, body);
