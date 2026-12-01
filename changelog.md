@@ -13,3 +13,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - [Add `RestListener`, an A2A server over the HTTP+JSON binding](https://github.com/ballerina-platform/ballerina-library/issues/9333)
 - [Add `JsonRpcClient`, an A2A client over the JSON-RPC binding, and `Client`, which speaks whichever of JSON-RPC and HTTP+JSON the Agent Card offers](https://github.com/ballerina-platform/ballerina-library/issues/9914)
 - [Add `InvalidRequestError` and `MethodNotFoundError`, kinds of `InternalError` for a request the agent refused](https://github.com/ballerina-platform/ballerina-library/issues/9914)
+- [Add `JsonRpcListener`, an A2A server over the JSON-RPC binding](https://github.com/ballerina-platform/ballerina-library/issues/9334)

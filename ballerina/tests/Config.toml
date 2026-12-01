@@ -3,3 +3,7 @@
 username = "dave"
 password = "dave-password"
 scopes = ["a2a:read"]
+
+# The same password for the JSON-RPC auth test (jsonrpc_auth_test.bal).
+[ballerina.a2a]
+rpcAuthDavePassword = "dave-password"
