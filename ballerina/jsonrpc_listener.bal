@@ -55,8 +55,8 @@ public type JsonRpcListenerConfiguration record {|
 # `listTaskPushNotificationConfigs`, `deleteTaskPushNotificationConfig` and
 # `getExtendedAgentCard`, each taking its request record and, optionally, an
 # `a2a:Context`. A `getAgentCard` function gives a card built from configuration;
-# it takes no parameters, since it runs once, when the service is attached, and
-# there is no caller then. A
+# it takes no request, and an `a2a:Context` it declares is always empty, since
+# it runs once, when the service is attached, and there is no caller then. A
 # JSON-RPC client names them in PascalCase (`SendMessage`), as the specification
 # does, and the listener maps them.
 #

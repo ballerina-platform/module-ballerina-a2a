@@ -67,8 +67,9 @@
 #
 # The agent card comes from `@a2a:ServiceConfig` or from an optional
 # `get agentCard` resource (`getAgentCard` over JSON-RPC), not both. That
-# function builds the card from configuration and takes no parameters: it runs
-# once, when the service is attached, so there is no caller to describe.
+# function builds the card from configuration and takes no request. It may
+# declare an `a2a:Context`, but that is always empty: it runs once, when the
+# service is attached, so there is no caller to describe.
 public type Service distinct isolated service object {
 };
 
