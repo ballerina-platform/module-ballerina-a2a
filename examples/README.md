@@ -26,3 +26,12 @@ lifecycle, streaming and push-notification config behind them, and an
 with `call-an-agent` pointed at its port, or any other A2A HTTP+JSON v1.0
 client.
 See [`serve-an-agent/README.md`](serve-an-agent/README.md).
+
+### Serve over Both Bindings
+
+Serves one agent over JSON-RPC and HTTP+JSON at once: an
+`a2a:JsonRpcListener` and an `a2a:RestListener` share one `http:Listener`,
+publish one card listing both interfaces, and hand every operation to one
+`a2a:DefaultHandler`, so a task created over one binding is found over the
+other.
+See [`serve-over-both-bindings/README.md`](serve-over-both-bindings/README.md).
