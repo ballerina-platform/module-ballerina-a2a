@@ -56,10 +56,10 @@ listener JsonRpcListener inputModesRpcLenientListener = new (INPUT_MODES_RPC_LEN
 @test:BeforeSuite
 function startInputModesServers() returns error? {
     AgentCard card = inputModesCard(["text/plain"], ["application/json"]);
-    check inputModesStrictListener.attach(new FullService(new DefaultHandler(new InputModesAgent()), card));
-    check inputModesLenientListener.attach(new FullService(new DefaultHandler(new InputModesAgent()), card));
-    check inputModesRpcStrictListener.attach(new RpcService(new DefaultHandler(new InputModesAgent()), card));
-    check inputModesRpcLenientListener.attach(new RpcService(new DefaultHandler(new InputModesAgent()), card));
+    check inputModesStrictListener.attach(new FullService(new DefaultHandler(new InputModesAgent()), card), "rest");
+    check inputModesLenientListener.attach(new FullService(new DefaultHandler(new InputModesAgent()), card), "rest");
+    check inputModesRpcStrictListener.attach(new RpcService(new DefaultHandler(new InputModesAgent()), card), "rpc");
+    check inputModesRpcLenientListener.attach(new RpcService(new DefaultHandler(new InputModesAgent()), card), "rpc");
 }
 
 function sendWithMediaType(int port, string path, string? mediaType) returns http:Response|error {

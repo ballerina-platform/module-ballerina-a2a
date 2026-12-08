@@ -44,7 +44,7 @@ listener RestListener restRawBytesListener = new (REST_RAW_BYTES_TEST_PORT);
 
 @test:BeforeSuite
 function startRestRawBytesServer() returns error? {
-    check restRawBytesListener.attach(new FullService(new DefaultHandler(new RestRawArtifactAgent()), restRawBytesCard));
+    check restRawBytesListener.attach(new FullService(new DefaultHandler(new RestRawArtifactAgent()), restRawBytesCard), "rest");
 }
 
 // "tck" is `dGNr` in base64. A task fetched later must carry the same string a

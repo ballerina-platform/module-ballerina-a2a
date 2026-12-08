@@ -72,30 +72,30 @@ function testServiceWithoutConfigHasNone() {
 // ---- the path a service is served at ------------------------------------
 
 @test:Config {}
-function testAServiceDeclaredWithoutAPathIsServedAtTheBindingsDefault() returns error? {
-    test:assertEquals(check mountPathOf((), "rest"), "rest");
-    test:assertEquals(check mountPathOf((), "rpc"), "rpc");
+function testAServiceDeclaredWithoutAPathIsServedAtTheRoot() returns error? {
+    // As on an `http:Listener`: `service on listener` is served at `/`, whichever binding the listener speaks.
+    test:assertEquals(check mountPathOf(()), "");
 }
 
 @test:Config {}
 function testAServiceIsServedAtThePathItIsDeclaredAt() returns error? {
-    test:assertEquals(check mountPathOf(["rest"], "rpc"), "rest");
-    test:assertEquals(check mountPathOf("/agents/travel", "rest"), "agents/travel");
-    test:assertEquals(check mountPathOf(["agents", "travel"], "rest"), "agents/travel");
-    test:assertEquals(check mountPathOf(["a2a"], "rest"), "a2a");
+    test:assertEquals(check mountPathOf(["rest"]), "rest");
+    test:assertEquals(check mountPathOf("/agents/travel"), "agents/travel");
+    test:assertEquals(check mountPathOf(["agents", "travel"]), "agents/travel");
+    test:assertEquals(check mountPathOf(["a2a"]), "a2a");
 }
 
 @test:Config {}
 function testAServiceDeclaredAtTheRootIsServedAtTheRoot() returns error? {
     // `service / on listener` reaches attach as an empty array, and `service on listener` as nothing.
-    test:assertEquals(check mountPathOf([], "rest"), "");
-    test:assertEquals(check mountPathOf("/", "rest"), "");
+    test:assertEquals(check mountPathOf([]), "");
+    test:assertEquals(check mountPathOf("/"), "");
 }
 
 @test:Config {}
 function testAPathSegmentThatIsEmptyOrHoldsASlashIsRefused() {
-    test:assertTrue(mountPathOf(["a", ""], "rest") is InternalError);
-    test:assertTrue(mountPathOf(["a/b"], "rest") is InternalError);
+    test:assertTrue(mountPathOf(["a", ""]) is InternalError);
+    test:assertTrue(mountPathOf(["a/b"]) is InternalError);
 }
 
 // ---- attach rules ---------------------------------------------------------

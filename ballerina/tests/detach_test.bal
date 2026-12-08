@@ -25,7 +25,7 @@ const int DETACH_TEST_PORT = 19310;
 function testDetachTakesTheInterfaceOffTheCard() returns error? {
     RestListener agentListener = check new (DETACH_TEST_PORT);
     FullService first = new (new DefaultHandler(new CountingAgent()), authTestCard);
-    check agentListener.attach(first);
+    check agentListener.attach(first, "rpc");
     check agentListener.'start();
     http:Client cardClient = check new (string `http://localhost:${DETACH_TEST_PORT}`, cache = {enabled: false});
 
@@ -36,7 +36,7 @@ function testDetachTakesTheInterfaceOffTheCard() returns error? {
     http:Response after = check cardClient->get("/.well-known/agent-card.json");
     test:assertEquals(after.statusCode, 404, "a detached agent's card must no longer be served");
 
-    check agentListener.attach(new FullService(new DefaultHandler(new CountingAgent()), authTestCard));
+    check agentListener.attach(new FullService(new DefaultHandler(new CountingAgent()), authTestCard), "rpc");
     json card = check cardClient->get("/.well-known/agent-card.json");
     json[] interfaces = check (check card.supportedInterfaces).ensureType();
     test:assertEquals(interfaces.length(), 1, "the replacement is the only interface");
@@ -61,11 +61,11 @@ function testARetriedAttachMountsTheCardAfterTheCardServiceFailed() returns erro
     RestListener agentListener = check new (shared);
     FullService agent = new (new DefaultHandler(new CountingAgent()), authTestCard);
 
-    error? first = agentListener.attach(agent);
+    error? first = agentListener.attach(agent, "rpc");
     test:assertTrue(first is error, "the card service cannot mount while its path is taken");
 
     check shared.detach(blocker);
-    check agentListener.attach(agent);
+    check agentListener.attach(agent, "rpc");
     check shared.'start();
     http:Client cardClient = check new (string `http://localhost:${RETRY_ATTACH_TEST_PORT}`, cache = {enabled: false});
     http:Response card = check cardClient->get("/.well-known/agent-card.json");
@@ -80,7 +80,7 @@ const int DETACH_SHARED_TEST_PORT = 19312;
 function testDetachTakesTheJsonRpcInterfaceOffTheCard() returns error? {
     JsonRpcListener agentListener = check new (DETACH_RPC_TEST_PORT);
     SendOnlyRpcService first = new;
-    check agentListener.attach(first);
+    check agentListener.attach(first, "rpc");
     check agentListener.'start();
     http:Client cardClient = check new (string `http://localhost:${DETACH_RPC_TEST_PORT}`, cache = {enabled: false});
 
@@ -88,7 +88,7 @@ function testDetachTakesTheJsonRpcInterfaceOffTheCard() returns error? {
     http:Response after = check cardClient->get("/.well-known/agent-card.json");
     test:assertEquals(after.statusCode, 404, "a detached agent's card must no longer be served");
 
-    check agentListener.attach(new SendOnlyRpcService());
+    check agentListener.attach(new SendOnlyRpcService(), "rpc");
     http:Response again = check cardClient->get("/.well-known/agent-card.json");
     test:assertEquals(again.statusCode, 200, "the path is free for a replacement");
     check agentListener.gracefulStop();
@@ -100,7 +100,7 @@ const int DETACH_OTHER_RPC_TEST_PORT = 19317;
 @test:Config {}
 function testDetachingAnotherServiceKeepsTheAttachedJsonRpcOne() returns error? {
     JsonRpcListener agentListener = check new (DETACH_OTHER_RPC_TEST_PORT);
-    check agentListener.attach(new SendOnlyRpcService());
+    check agentListener.attach(new SendOnlyRpcService(), "rpc");
     check agentListener.'start();
     http:Client cardClient = check new (string `http://localhost:${DETACH_OTHER_RPC_TEST_PORT}`,
             cache = {enabled: false});
@@ -136,8 +136,8 @@ function testTheSharedCardStateIsReleasedWithItsLastBinding() returns error? {
     DefaultHandler handler = new (new CountingAgent());
     FullService restService = new (handler, authTestCard);
     RpcService rpcService = new (handler, authTestCard);
-    check restListener.attach(restService);
-    check rpcListener.attach(rpcService);
+    check restListener.attach(restService, "rest");
+    check rpcListener.attach(rpcService, "rpc");
     test:assertEquals(cardStatesOf(shared), 1, "both bindings share one card state");
 
     check restListener.detach(restService);
@@ -145,7 +145,7 @@ function testTheSharedCardStateIsReleasedWithItsLastBinding() returns error? {
     check rpcListener.detach(rpcService);
     test:assertEquals(cardStatesOf(shared), 0, "the last binding takes the card state with it");
 
-    check rpcListener.attach(new RpcService(handler, authTestCard));
+    check rpcListener.attach(new RpcService(handler, authTestCard), "rpc");
     test:assertEquals(cardStatesOf(shared), 1, "a later attach builds the state afresh");
     check shared.'start();
     http:Client cardClient = check new (string `http://localhost:${RELEASE_CARD_STATE_TEST_PORT}`,
@@ -163,9 +163,9 @@ function testDetachingOneTransportKeepsTheOther() returns error? {
     RestListener restListener = check new (shared);
     JsonRpcListener rpcListener = check new (shared);
     DefaultHandler handler = new (new CountingAgent());
-    check restListener.attach(new FullService(handler, authTestCard));
+    check restListener.attach(new FullService(handler, authTestCard), "rest");
     RpcService rpcService = new (handler, authTestCard);
-    check rpcListener.attach(rpcService);
+    check rpcListener.attach(rpcService, "rpc");
     check shared.'start();
     http:Client cardClient = check new (string `http://localhost:${DETACH_SHARED_TEST_PORT}`, cache = {enabled: false});
 
@@ -187,11 +187,11 @@ function testARetriedJsonRpcAttachMountsTheCardAfterTheCardServiceFailed() retur
     JsonRpcListener agentListener = check new (shared);
     SendOnlyRpcService agent = new;
 
-    error? first = agentListener.attach(agent);
+    error? first = agentListener.attach(agent, "rpc");
     test:assertTrue(first is error, "the card service cannot mount while its path is taken");
 
     check shared.detach(blocker);
-    check agentListener.attach(agent);
+    check agentListener.attach(agent, "rpc");
     check shared.'start();
     http:Client cardClient = check new (string `http://localhost:${RETRY_RPC_ATTACH_TEST_PORT}`, cache = {enabled: false});
     http:Response card = check cardClient->get("/.well-known/agent-card.json");

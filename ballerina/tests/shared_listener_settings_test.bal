@@ -39,8 +39,8 @@ function testASecondListenerOnASharedHttpListenerInheritsAuthAndPublicUrl() retu
     RestListener rest = check new (shared, auth = sharedAuth(), publicUrl = "https://agents.example.com/travel");
     JsonRpcListener rpc = check new (shared);
     DefaultHandler handler = new (new CountingAgent());
-    check rest.attach(new FullService(handler, rpcTestCard));
-    check rpc.attach(new RpcService(handler, rpcTestCard));
+    check rest.attach(new FullService(handler, rpcTestCard), "rest");
+    check rpc.attach(new RpcService(handler, rpcTestCard), "rpc");
     check shared.'start();
 
     map<string> urls = check interfaceUrls(check fetchCard(19346));
@@ -60,8 +60,8 @@ function testTwoExplicitPublicUrlsThatDifferAreStillAConflict() returns error? {
     RestListener rest = check new (shared, publicUrl = "https://one.example.com");
     JsonRpcListener rpc = check new (shared, publicUrl = "https://two.example.com");
     DefaultHandler handler = new (new CountingAgent());
-    check rest.attach(new FullService(handler, rpcTestCard));
-    Error? rejected = rpc.attach(new RpcService(handler, rpcTestCard));
+    check rest.attach(new FullService(handler, rpcTestCard), "rest");
+    Error? rejected = rpc.attach(new RpcService(handler, rpcTestCard), "rpc");
     test:assertTrue(rejected is InternalError);
     test:assertTrue((<Error>rejected).message().includes("the same `publicUrl`"), (<Error>rejected).message());
 }
@@ -71,12 +71,12 @@ function testWhatAListenerLeavesUnsetIsItsOwnOnceNothingIsPublishedOnTheHttpList
     http:Listener shared = check new (19349);
     RestListener first = check new (shared, auth = sharedAuth());
     FullService agent = new (new DefaultHandler(new CountingAgent()), rpcTestCard);
-    check first.attach(agent);
+    check first.attach(agent, "rest");
     check first.detach(agent);
 
     // The listener that had `auth` published nothing any more, so a listener built now does not inherit it.
     JsonRpcListener later = check new (shared);
-    check later.attach(new RpcService(new DefaultHandler(new CountingAgent()), rpcTestCard));
+    check later.attach(new RpcService(new DefaultHandler(new CountingAgent()), rpcTestCard), "rpc");
     check shared.'start();
     http:Response response = check rpcSendAt(19349, "/rpc", ());
     test:assertEquals(response.statusCode, 200, "no authentication was inherited from a listener that is gone");
@@ -89,16 +89,16 @@ function testTwoListenersMustSetTheSameValidateInputModes() returns error? {
     RestListener strict = check new (shared, validateInputModes = true);
     JsonRpcListener lenient = check new (shared);
     DefaultHandler handler = new (new CountingAgent());
-    check strict.attach(new FullService(handler, rpcTestCard));
-    Error? rejected = lenient.attach(new RpcService(handler, rpcTestCard));
+    check strict.attach(new FullService(handler, rpcTestCard), "rest");
+    Error? rejected = lenient.attach(new RpcService(handler, rpcTestCard), "rpc");
     test:assertTrue(rejected is InternalError);
     test:assertTrue((<Error>rejected).message().includes("the same `validateInputModes`"), (<Error>rejected).message());
 
     http:Listener other = check new (19359);
     RestListener firstStrict = check new (other, validateInputModes = true);
     JsonRpcListener secondStrict = check new (other, validateInputModes = true);
-    check firstStrict.attach(new FullService(handler, rpcTestCard));
-    check secondStrict.attach(new RpcService(handler, rpcTestCard));
+    check firstStrict.attach(new FullService(handler, rpcTestCard), "rest");
+    check secondStrict.attach(new RpcService(handler, rpcTestCard), "rpc");
 }
 
 // Settings pass on only from a listener that attached a service: one that was only built publishes nothing, so its
@@ -110,7 +110,7 @@ function testAListenerThatNeverAttachedPassesNothingOn() returns error? {
             auth = [{jwtValidatorConfig: authTestJwtValidator}]);
     test:assertTrue(neverAttached is JsonRpcListener);
     RestListener rest = check new (shared);
-    check rest.attach(new FullService(new DefaultHandler(new CountingAgent()), rpcTestCard));
+    check rest.attach(new FullService(new DefaultHandler(new CountingAgent()), rpcTestCard), "rest");
     check rest.'start();
     map<string> urls = check interfaceUrls(check fetchCard(19406));
     test:assertEquals(urls["HTTP+JSON"], "http://localhost:19406/rest");
@@ -148,8 +148,8 @@ function testTheExtendedCardListsEveryInterfaceOverBothBindings() returns error?
     http:Listener shared = check new (19405);
     JsonRpcListener rpc = check new (shared, auth = [{jwtValidatorConfig: authTestJwtValidator}]);
     RestListener rest = check new (shared);
-    check rpc.attach(new RpcExtendedCardService(handler));
-    check rest.attach(new RestExtendedCardService(handler));
+    check rpc.attach(new RpcExtendedCardService(handler), "rpc");
+    check rest.attach(new RestExtendedCardService(handler), "rest");
     check rpc.'start();
     string authorization = "Bearer " + check bearerToken("alice");
 

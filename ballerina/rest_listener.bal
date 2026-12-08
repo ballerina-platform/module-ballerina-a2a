@@ -27,8 +27,8 @@ public type RestListenerConfiguration record {|
     *ListenerConfiguration;
 |};
 
-# Serves `a2a:Service`s over HTTP: the HTTP+JSON (REST) binding, at `/rest` unless the
-# service is declared at another path, or at `/`.
+# Serves `a2a:Service`s over HTTP: the HTTP+JSON (REST) binding, at the path the
+# service is declared at, or at `/` when it has none, as on an `http:Listener`.
 #
 # The listener carries traffic and nothing else. The agent is a service attached
 # to it, at a path that names the binding:
@@ -51,8 +51,8 @@ public type RestListenerConfiguration record {|
 # When a service is attached the listener reads its agent card, finds which of
 # the A2A operations it defines, and serves the card at
 # `/.well-known/agent-card.json` with the capabilities those operations imply and
-# an HTTP+JSON interface at this listener's address plus its path (`/rest` unless
-# the service is declared elsewhere) -- so a card
+# an HTTP+JSON interface at this listener's address plus the path the service is
+# declared at (nothing for `/`) -- so a card
 # cannot advertise a capability the agent does not provide. Pass
 # `capabilities: {}` and `supportedInterfaces: []` as placeholders; they are
 # replaced. An operation the service does not define answers
@@ -74,7 +74,7 @@ public isolated class RestListener {
     #            example a JWKS that cannot be preloaded, or an LDAP server that
     #            cannot be reached)
     public isolated function init(int|http:Listener listenTo, *RestListenerConfiguration config) returns Error? {
-        self.transport = check new (listenTo, config, "RestListenerConfiguration", HTTP_JSON, REST_MOUNT_PATH, false,
+        self.transport = check new (listenTo, config, "RestListenerConfiguration", HTTP_JSON, false,
                 newRestService);
     }
 
@@ -85,7 +85,7 @@ public isolated class RestListener {
     #
     # + a2aService - The service to serve
     # + name - The path the service is declared at: unset for the default
-    #          (`/rest`), `[]` or `/` for the root, or any other path
+    #          (`/`), `[]` or `/` for the root, or any other path
     # + return - An `a2a:Error` if another service is already attached at the
     #            path, the service has no agent card or two, its card or
     #            listener settings differ from a service already on the same
@@ -134,6 +134,3 @@ isolated function newRestService(AgentCard served, OperationBinding binding, Ser
     new RestDispatcherService(served, binding, cards, authenticator, interfaceScheme, publicUrl,
             streamTiming, mountPath, validateInputModes);
 
-
-# The path the HTTP+JSON binding is served at when a service is declared without one.
-const string REST_MOUNT_PATH = "rest";

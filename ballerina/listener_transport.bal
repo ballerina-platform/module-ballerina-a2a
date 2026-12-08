@@ -51,7 +51,6 @@ isolated class ListenerTransport {
     // What differs between the bindings
     private final string configName;
     private final string protocolBinding;
-    private final string defaultMountPath;
     private final boolean byMethodName;
     private final DispatcherFactory newDispatcher;
     // Whether the `http:Listener` is the application's own, which other A2A listeners may be built on too
@@ -64,12 +63,11 @@ isolated class ListenerTransport {
     # + config - The listener's configuration
     # + configName - The configuration record's name, for error messages
     # + protocolBinding - The binding the listener serves, such as `JSONRPC`
-    # + defaultMountPath - The path a service declared without one is served at
     # + byMethodName - Whether the binding declares operations as remote functions rather than resources
     # + newDispatcher - Builds the dispatcher that serves a service over the binding
     # + return - An `a2a:Error` if the configuration is unusable or the HTTP listener cannot be made
     isolated function init(int|http:Listener listenTo, ListenerConfiguration config, string configName,
-            string protocolBinding, string defaultMountPath, boolean byMethodName, DispatcherFactory newDispatcher)
+            string protocolBinding, boolean byMethodName, DispatcherFactory newDispatcher)
             returns Error? {
         check checkStreamTiming(configName, config.streamIdleTimeout, config.keepAliveInterval);
         // Only this listener's own settings here. One built on an `http:Listener` that another A2A listener has
@@ -113,7 +111,6 @@ isolated class ListenerTransport {
         self.validateInputModes = config.validateInputModes;
         self.configName = configName;
         self.protocolBinding = protocolBinding;
-        self.defaultMountPath = defaultMountPath;
         self.byMethodName = byMethodName;
         self.newDispatcher = newDispatcher;
         self.sharesHttpListener = listenTo is http:Listener;
@@ -128,7 +125,7 @@ isolated class ListenerTransport {
     isolated function attach(Service a2aService, string[]|string? name) returns Error? {
         // Everything that only reads the service, before the lock: it runs the application's own `getAgentCard`, and
         // that must not run while the listener's state is held.
-        string mountPath = check mountPathOf(name, self.defaultMountPath);
+        string mountPath = check mountPathOf(name);
         OperationBinding binding = new (a2aService, byMethodName = self.byMethodName);
         // Before anything that would say a method is missing: a typo is why it is missing, and that is the useful
         // thing to report.

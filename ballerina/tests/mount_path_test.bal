@@ -15,8 +15,8 @@
 // under the License.
 
 
-// A service is served at the path it is declared at, and at the binding's default (`/rest`, `/rpc`) when it is declared
-// without one. The Agent Card is served at its own path whatever that is, and gives each interface's real address.
+// A service is served at the path it is declared at, and at `/` when it is declared without one, as on an
+// `http:Listener`. The Agent Card is served at its own path whatever that is, and gives each interface's real address.
 
 import ballerina/http;
 import ballerina/test;
@@ -59,7 +59,7 @@ function testJsonRpcIsServedAtThePathItIsDeclaredAt() returns error? {
     test:assertTrue(reply.result is map<json>, reply.toJsonString());
     http:Response default = check rpcPostAt(19334, "/rpc",
             {jsonrpc: "2.0", id: "p-2", method: "SendMessage", params: sendParams("m-default")});
-    test:assertEquals(default.statusCode, 404, "the default path is not served when the service is declared elsewhere");
+    test:assertEquals(default.statusCode, 404, "nothing is served at /rpc when the service is declared elsewhere");
     check shared.gracefulStop();
 }
 
@@ -89,7 +89,7 @@ function testBothBindingsShareOneListenerWithJsonRpcAtTheRoot() returns error? {
     RestListener rest = check new (shared);
     JsonRpcListener rpc = check new (shared);
     DefaultHandler handler = new (new CountingAgent());
-    check rest.attach(new FullService(handler, rpcTestCard));
+    check rest.attach(new FullService(handler, rpcTestCard), ["rest"]);
     check rpc.attach(new RpcService(handler, rpcTestCard), []);
     check shared.'start();
 
@@ -137,12 +137,12 @@ function testTwoServicesAtOnePathOnOneListenerClash() returns error? {
     RestListener rest = check new (shared);
     JsonRpcListener rpc = check new (shared);
     DefaultHandler handler = new (new CountingAgent());
-    check rest.attach(new FullService(handler, rpcTestCard));
+    check rest.attach(new FullService(handler, rpcTestCard), ["rest"]);
 
-    Error? sameDefault = rpc.attach(new RpcService(handler, rpcTestCard), ["rest"]);
-    test:assertTrue(sameDefault is InternalError);
-    test:assertTrue((<Error>sameDefault).message().includes("already attached at /rest"),
-            (<Error>sameDefault).message());
+    Error? samePath = rpc.attach(new RpcService(handler, rpcTestCard), ["rest"]);
+    test:assertTrue(samePath is InternalError);
+    test:assertTrue((<Error>samePath).message().includes("already attached at /rest"),
+            (<Error>samePath).message());
 
     check rpc.attach(new RpcService(handler, rpcTestCard), []);
     JsonRpcListener second = check new (shared);
@@ -162,11 +162,12 @@ function testAUsersOwnWellKnownServiceStillWorksBesideTheCard() returns error? {
     http:Listener shared = check new (19339);
     check shared.attach(new UserWellKnownService(), [".well-known"]);
     JsonRpcListener rpc = check new (shared);
+    // Declared without a path, so at the root: the card and the user's own `/.well-known` service are still reached.
     check rpc.attach(new RpcService(new DefaultHandler(new CountingAgent()), rpcTestCard));
     check shared.'start();
 
     map<string> urls = check interfaceUrls(check fetchCard(19339));
-    test:assertEquals(urls["JSONRPC"], "http://localhost:19339/rpc");
+    test:assertEquals(urls["JSONRPC"], "http://localhost:19339");
     http:Client c = check new ("http://localhost:19339", httpVersion = http:HTTP_1_1);
     string own = check c->get("/.well-known/openid-configuration");
     test:assertEquals(own, "the user's own");
@@ -182,4 +183,82 @@ function testTheMountPathOfADetachedServiceIsFreeAgain() returns error? {
     check rpc.detach(rpcService);
     JsonRpcListener other = check new (shared);
     check other.attach(new RpcService(new DefaultHandler(new CountingAgent()), rpcTestCard), ["a2a"]);
+}
+
+// A service declared without a path is served at `/`, as on an `http:Listener`, and the card gives the listener's base
+// URL as the interface's address, with no trailing slash, whether it is derived or configured.
+@test:Config {}
+function testARestServiceWithoutAPathIsServedAtTheRoot() returns error? {
+    RestListener rest = check new (19360);
+    check rest.attach(new FullService(new DefaultHandler(new CountingAgent()), rpcTestCard));
+    check rest.'start();
+    map<string> urls = check interfaceUrls(check fetchCard(19360));
+    test:assertEquals(urls["HTTP+JSON"], "http://localhost:19360");
+    http:Client c = check new ("http://localhost:19360", httpVersion = http:HTTP_1_1);
+    http:Response sent = check c->post("/message:send", sendParams("m-rest-root"),
+            {"A2A-Version": "1.0", "Content-Type": "application/json"});
+    test:assertEquals(sent.statusCode, 200);
+    http:Response old = check c->post("/rest/message:send", sendParams("m-rest-old"),
+            {"A2A-Version": "1.0", "Content-Type": "application/json"});
+    // At the root, `/rest/message:send` is the tenant-routed form of the operation, so `rest` is read as a tenant the
+    // agent does not serve: a 400, not the old address.
+    test:assertEquals(old.statusCode, 400, "/rest is no longer where the service is");
+    check rest.immediateStop();
+
+    RestListener behindProxy = check new (19361, publicUrl = "https://agents.example.com/travel/");
+    check behindProxy.attach(new FullService(new DefaultHandler(new CountingAgent()), rpcTestCard));
+    check behindProxy.'start();
+    map<string> proxied = check interfaceUrls(check fetchCard(19361));
+    test:assertEquals(proxied["HTTP+JSON"], "https://agents.example.com/travel");
+    check behindProxy.immediateStop();
+}
+
+@test:Config {}
+function testAJsonRpcServiceWithoutAPathIsServedAtTheRoot() returns error? {
+    JsonRpcListener rpc = check new (19362);
+    check rpc.attach(new RpcService(new DefaultHandler(new CountingAgent()), rpcTestCard));
+    check rpc.'start();
+    map<string> urls = check interfaceUrls(check fetchCard(19362));
+    test:assertEquals(urls["JSONRPC"], "http://localhost:19362");
+    http:Response sent = check rpcPostAt(19362, "/",
+            {jsonrpc: "2.0", id: "root-1", method: "SendMessage", params: sendParams("m-rpc-root")});
+    json reply = check sent.getJsonPayload();
+    test:assertTrue(reply.result is map<json>, reply.toJsonString());
+    check rpc.immediateStop();
+
+    JsonRpcListener behindProxy = check new (19363, publicUrl = "https://agents.example.com/");
+    check behindProxy.attach(new RpcService(new DefaultHandler(new CountingAgent()), rpcTestCard));
+    check behindProxy.'start();
+    map<string> proxied = check interfaceUrls(check fetchCard(19363));
+    test:assertEquals(proxied["JSONRPC"], "https://agents.example.com");
+    check behindProxy.immediateStop();
+}
+
+// Two bindings on one `http:Listener` both declared without a path meet at the root; the error says what to do.
+@test:Config {}
+function testTwoServicesWithoutAPathOnASharedListenerAreRefused() returns error? {
+    http:Listener shared = check new (19364);
+    RestListener rest = check new (shared);
+    JsonRpcListener rpc = check new (shared);
+    DefaultHandler handler = new (new CountingAgent());
+    check rest.attach(new FullService(handler, rpcTestCard));
+    Error? clash = rpc.attach(new RpcService(handler, rpcTestCard));
+    test:assertTrue(clash is InternalError);
+    test:assertEquals((<Error>clash).message(), "an a2a:Service is already attached at /; declare a path on each "
+        + "service, such as `service /rpc` and `service /rest`");
+}
+
+// A service declared at `/rest` is served there, as `RestListener` served one declared without a path before 1.1.0.
+@test:Config {}
+function testARestServiceDeclaredAtRestIsServedThere() returns error? {
+    RestListener rest = check new (19365);
+    check rest.attach(new FullService(new DefaultHandler(new CountingAgent()), rpcTestCard), ["rest"]);
+    check rest.'start();
+    map<string> urls = check interfaceUrls(check fetchCard(19365));
+    test:assertEquals(urls["HTTP+JSON"], "http://localhost:19365/rest");
+    http:Client c = check new ("http://localhost:19365", httpVersion = http:HTTP_1_1);
+    http:Response sent = check c->post("/rest/message:send", sendParams("m-rest-explicit"),
+            {"A2A-Version": "1.0", "Content-Type": "application/json"});
+    test:assertEquals(sent.statusCode, 200);
+    check rest.immediateStop();
 }

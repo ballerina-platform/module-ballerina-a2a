@@ -32,7 +32,7 @@ listener JsonRpcListener rpcAuthListener = new (JSON_RPC_AUTH_TEST_PORT, auth = 
 
 @test:BeforeSuite
 function startJsonRpcAuthServer() returns error? {
-    check rpcAuthListener.attach(new RpcCallerService(rpcAuthHandler));
+    check rpcAuthListener.attach(new RpcCallerService(rpcAuthHandler), "rpc");
 }
 
 // Every operation takes the caller's context, so each is scoped to its owner.

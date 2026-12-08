@@ -22,17 +22,14 @@
 
 import ballerina/http;
 
-# The path the JSON-RPC binding is served at when a service is declared without one.
-const string JSON_RPC_MOUNT_PATH = "rpc";
-
 # Configuration for an `a2a:JsonRpcListener`: how requests reach the agent. Every field is in
 # `a2a:ListenerConfiguration`, which `a2a:RestListenerConfiguration` includes as well.
 public type JsonRpcListenerConfiguration record {|
     *ListenerConfiguration;
 |};
 
-# Serves `a2a:Service`s over JSON-RPC 2.0: the JSON-RPC binding, at `/rpc` unless the
-# service is declared at another path, or at `/`.
+# Serves `a2a:Service`s over JSON-RPC 2.0: the JSON-RPC binding, at the path the
+# service is declared at, or at `/` when it has none, as on an `http:Listener`.
 #
 # ```ballerina
 # listener a2a:JsonRpcListener agent = new (9090);
@@ -62,7 +59,8 @@ public type JsonRpcListenerConfiguration record {|
 #
 # Two listeners built on the same `http:Listener`, one `a2a:RestListener` and one
 # `a2a:JsonRpcListener`, publish one card at `/.well-known/agent-card.json` that
-# lists both interfaces.
+# lists both interfaces. Their services need a path each, such as `service /rpc`
+# and `service /rest`, since both would otherwise be served at `/`.
 public isolated class JsonRpcListener {
     private final ListenerTransport transport;
 
@@ -74,7 +72,7 @@ public isolated class JsonRpcListener {
     #            unusable, the HTTP listener cannot be created, or an `auth`
     #            entry cannot be initialised
     public isolated function init(int|http:Listener listenTo, *JsonRpcListenerConfiguration config) returns Error? {
-        self.transport = check new (listenTo, config, "JsonRpcListenerConfiguration", JSONRPC, JSON_RPC_MOUNT_PATH, true,
+        self.transport = check new (listenTo, config, "JsonRpcListenerConfiguration", JSONRPC, true,
                 newJsonRpcService);
     }
 
@@ -85,7 +83,7 @@ public isolated class JsonRpcListener {
     #
     # + a2aService - The service to serve
     # + name - The path the service is declared at: unset for the default
-    #          (`/rpc`), `[]` or `/` for the root, or any other path
+    #          (`/`), `[]` or `/` for the root, or any other path
     # + return - An `a2a:Error` if another service is already attached at the
     #            path, the service has no agent card or two, its card or
     #            listener settings differ from a service already on the same

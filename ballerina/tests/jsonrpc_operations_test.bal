@@ -31,9 +31,9 @@ listener JsonRpcListener rpcExtendedCardListener = new (RPC_EXTENDED_CARD_TEST_P
 
 @test:BeforeSuite
 function startJsonRpcOperationServers() returns error? {
-    check rpcSendOnlyListener.attach(new SendOnlyRpcService());
+    check rpcSendOnlyListener.attach(new SendOnlyRpcService(), "rpc");
     DefaultHandler handler = new (new CountingAgent(), extendedAgentCard = rpcTestCard);
-    check rpcExtendedCardListener.attach(new RpcExtendedCardService(handler));
+    check rpcExtendedCardListener.attach(new RpcExtendedCardService(handler), "rpc");
 }
 
 isolated function rpcCallTo(int port, string method, json params, string? authorization = ()) returns json|error {
@@ -227,10 +227,10 @@ function testListenersSharingACardMustDeclareTheSameCard() returns error? {
     RestListener restListener = check new (shared);
     JsonRpcListener rpcListener = check new (shared);
     DefaultHandler handler = new (new CountingAgent());
-    check restListener.attach(new FullService(handler, rpcTestCard));
+    check restListener.attach(new FullService(handler, rpcTestCard), "rest");
     AgentCard another = {...rpcTestCard};
     another.name = "Another Agent";
-    error? rejected = rpcListener.attach(new RpcService(handler, another));
+    error? rejected = rpcListener.attach(new RpcService(handler, another), "rpc");
     test:assertTrue(rejected is InternalError, "a different card cannot share the listener");
     test:assertTrue((<error>rejected).message().includes("declare the same agent card"), (<error>rejected).message());
 }
@@ -302,10 +302,10 @@ function testAnHttpStatusAnOperationFailedWithIsNotPassedOn() returns error? {
     test:assertEquals(jsonRpcCodeOf(error InternalError("x", message = "x", code = 500)), -32603);
     test:assertEquals(jsonRpcCodeOf(error InternalError("x", message = "x", code = -32001)), -32001);
     JsonRpcListener rpc = check new (19401);
-    check rpc.attach(new UpstreamRefusedRpcService());
+    check rpc.attach(new UpstreamRefusedRpcService(), "rpc");
     check rpc.'start();
     RestListener rest = check new (19402);
-    check rest.attach(new UpstreamRefusedRestService());
+    check rest.attach(new UpstreamRefusedRestService(), "rest");
     check rest.'start();
     json reply = check rpcCall(19401, "SendMessage", rpcSendParams("upstream-401"));
     test:assertEquals(check reply.'error.code, -32603, reply.toString());
@@ -338,10 +338,10 @@ final AgentCard & readonly tenantTestCard = {
 function testATenantDeclaredOnTheCardIsServedOverBothBindings() returns error? {
     DefaultHandler handler = new (new CountingAgent());
     JsonRpcListener rpc = check new (19403);
-    check rpc.attach(new RpcService(handler, tenantTestCard));
+    check rpc.attach(new RpcService(handler, tenantTestCard), "rpc");
     check rpc.'start();
     RestListener rest = check new (19404);
-    check rest.attach(new FullService(handler, tenantTestCard));
+    check rest.attach(new FullService(handler, tenantTestCard), "rest");
     check rest.'start();
 
     json card = check fetchCard(19403);

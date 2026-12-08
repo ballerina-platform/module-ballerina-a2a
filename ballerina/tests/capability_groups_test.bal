@@ -128,7 +128,7 @@ function testRestRefusesHalfOfThePushNotificationOperations() returns error? {
 @test:Config {}
 function testJsonRpcRefusesHalfOfThePushNotificationOperations() returns error? {
     JsonRpcListener agentListener = check new (CAPABILITY_GROUPS_PORT + 1);
-    error? rejected = agentListener.attach(new PartialPushRpcService());
+    error? rejected = agentListener.attach(new PartialPushRpcService(), "rpc");
     assertRefusedAs(rejected, "push notifications",
             ["getTaskPushNotificationConfig", "listTaskPushNotificationConfigs"]);
 }
@@ -136,14 +136,14 @@ function testJsonRpcRefusesHalfOfThePushNotificationOperations() returns error? 
 @test:Config {}
 function testJsonRpcRefusesHalfOfTheStreamingOperations() returns error? {
     JsonRpcListener agentListener = check new (CAPABILITY_GROUPS_PORT + 2);
-    error? rejected = agentListener.attach(new HalfStreamingRpcService());
+    error? rejected = agentListener.attach(new HalfStreamingRpcService(), "rpc");
     assertRefusedAs(rejected, "streaming", ["sendStreamingMessage"]);
 }
 
 @test:Config {}
 function testJsonRpcRefusesAServiceWithoutSendMessage() returns error? {
     JsonRpcListener agentListener = check new (CAPABILITY_GROUPS_PORT + 3);
-    error? rejected = agentListener.attach(new NoSendRpcService());
+    error? rejected = agentListener.attach(new NoSendRpcService(), "rpc");
     test:assertTrue(rejected is InternalError, "the attach must be refused");
     test:assertTrue((<error>rejected).message().includes("sendMessage"), (<error>rejected).message());
 }
@@ -151,7 +151,7 @@ function testJsonRpcRefusesAServiceWithoutSendMessage() returns error? {
 @test:Config {}
 function testTheCardAdvertisesOnlyWhatIsDefined() returns error? {
     JsonRpcListener sendOnly = check new (CAPABILITY_GROUPS_PORT + 5);
-    check sendOnly.attach(new SendOnlyRpcService());
+    check sendOnly.attach(new SendOnlyRpcService(), "rpc");
     check sendOnly.'start();
     http:Client cardClient = check new (string `http://localhost:${CAPABILITY_GROUPS_PORT + 5}`);
     json card = check cardClient->get("/.well-known/agent-card.json");

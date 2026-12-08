@@ -74,6 +74,11 @@ isolated class CardRegistry {
             foreach string[] binding in self.bindings {
                 if binding[1] == mountPath {
                     string msg = string `an a2a:Service is already attached at /${mountPath}`;
+                    if mountPath == "" {
+                        // A service declared without a path is served at the root, so two of them on one
+                        // `http:Listener` -- one per binding -- meet there.
+                        msg += "; declare a path on each service, such as `service /rpc` and `service /rest`";
+                    }
                     return error InternalError(msg, message = msg);
                 }
             }
@@ -356,17 +361,16 @@ isolated function forgetSharedSettings(http:Listener httpListener) {
 final readonly & string[] CARD_BASE_PATH = [".well-known", "agent-card.json"];
 
 # Reads the path a service was declared at, as the runtime passes it to `attach`:
-# nothing for `service on listener`, which is the listener's default path; an empty
-# array for `service / on listener`, which is the root; the segments of
+# nothing for `service on listener` and an empty array for `service / on listener`,
+# both the root, as on an `http:Listener`; the segments of
 # `service /agents/travel on listener`.
 #
 # + name - The `name` the runtime passed to `attach`
-# + defaultPath - The path a service declared without one is served at
 # + return - The path without a leading slash, empty for the root, or an `a2a:Error`
 #            for a segment that is empty or holds a slash
-isolated function mountPathOf(string[]|string? name, string defaultPath) returns string|Error {
+isolated function mountPathOf(string[]|string? name) returns string|Error {
     if name is () {
-        return defaultPath;
+        return "";
     }
     string[] segments;
     if name is string {

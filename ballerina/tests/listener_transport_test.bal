@@ -89,7 +89,7 @@ function testAttachAndDetachNeverLeaveACardAndAMountThatDisagree() returns error
     RpcService agent = new (new DefaultHandler(new CountingAgent()), rpcTestCard);
     http:Client probe = check new ("http://localhost:19372", httpVersion = http:HTTP_1_1, cache = {enabled: false});
     foreach int i in 0 ..< 25 {
-        future<Error?> attaching = start rpc.attach(agent);
+        future<Error?> attaching = start rpc.attach(agent, "rpc");
         future<Error?> detaching = start rpc.detach(agent);
         Error? attached = wait attaching;
         Error? detached = wait detaching;

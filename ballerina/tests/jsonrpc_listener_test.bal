@@ -107,10 +107,10 @@ listener JsonRpcListener sharedRpcListener = new (sharedHttpListener);
 
 @test:BeforeSuite
 function startJsonRpcServers() returns error? {
-    check rpcTestListener.attach(new RpcService(rpcHandler, rpcTestCard));
+    check rpcTestListener.attach(new RpcService(rpcHandler, rpcTestCard), "rpc");
     DefaultHandler sharedHandler = new (new CountingAgent());
-    check sharedRestListener.attach(new FullService(sharedHandler, rpcTestCard));
-    check sharedRpcListener.attach(new RpcService(sharedHandler, rpcTestCard));
+    check sharedRestListener.attach(new FullService(sharedHandler, rpcTestCard), "rest");
+    check sharedRpcListener.attach(new RpcService(sharedHandler, rpcTestCard), "rpc");
 }
 
 isolated function rpcCall(int port, string method, json params, string? version = "1.0",
@@ -364,8 +364,8 @@ function testListenersSharingACardMustShareTheirAuth() returns error? {
     securedCard.securitySchemes = {"bearer": <HttpAuthSecurityScheme>{scheme: "Bearer"}};
     securedCard.securityRequirements = [{"bearer": []}];
     DefaultHandler handler = new (new CountingAgent());
-    check rpcListener.attach(new RpcService(handler, securedCard));
-    error? rejected = restListener.attach(new FullService(handler, securedCard));
+    check rpcListener.attach(new RpcService(handler, securedCard), "rpc");
+    error? rejected = restListener.attach(new FullService(handler, securedCard), "rest");
     test:assertTrue(rejected is InternalError, "a binding without the other's auth must not share its card");
     test:assertTrue((<error>rejected).message().includes("the same `auth`"), (<error>rejected).message());
 }
@@ -377,8 +377,8 @@ function testListenersSharingACardMustShareTheirPublicUrl() returns error? {
     RestListener restListener = check new (shared, publicUrl = "https://agents.example.com");
     JsonRpcListener rpcListener = check new (shared, publicUrl = "https://other.example.com");
     DefaultHandler handler = new (new CountingAgent());
-    check restListener.attach(new FullService(handler, rpcTestCard));
-    error? rejected = rpcListener.attach(new RpcService(handler, rpcTestCard));
+    check restListener.attach(new FullService(handler, rpcTestCard), "rest");
+    error? rejected = rpcListener.attach(new RpcService(handler, rpcTestCard), "rpc");
     test:assertTrue(rejected is InternalError, "two public URLs cannot share one card");
     test:assertTrue((<error>rejected).message().includes("the same `publicUrl`"), (<error>rejected).message());
 }
@@ -469,7 +469,7 @@ function testAJsonRpcListenerRefusesAnEmptyAuthList() {
 @test:Config {}
 function testAJsonRpcListenerStopsImmediately() returns error? {
     JsonRpcListener agentListener = check new (19322);
-    check agentListener.attach(new SendOnlyRpcService());
+    check agentListener.attach(new SendOnlyRpcService(), "rpc");
     check agentListener.'start();
     check agentListener.immediateStop();
     http:Client cardClient = check new ("http://localhost:19322", retryConfig = ());
@@ -483,7 +483,7 @@ function testAJsonRpcListenerStopsImmediately() returns error? {
 function testJsonRpcExtendedCardWithoutAuthIsRejectedAtStartup() returns error? {
     DefaultHandler handler = new (new CountingAgent(), extendedAgentCard = rpcTestCard);
     JsonRpcListener created = check new (19316);
-    error? attached = created.attach(new RpcExtendedCardService(handler));
+    error? attached = created.attach(new RpcExtendedCardService(handler), "rpc");
     if attached is () {
         test:assertFail("a listener that would hand the extended card to anyone must not start");
     }

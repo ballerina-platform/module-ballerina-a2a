@@ -35,7 +35,7 @@ listener JsonRpcListener rawBytesRpcListener = new (rawBytesRpcHttp);
 @test:BeforeSuite
 function startRawBytesServers() returns error? {
     DefaultHandler handler = new (new RawArtifactAgent());
-    check rawBytesRpcListener.attach(new RpcService(handler, rpcTestCard));
+    check rawBytesRpcListener.attach(new RpcService(handler, rpcTestCard), "rpc");
 }
 
 // "tck" is `dGNr` in base64: a task fetched over JSON-RPC carries it as a

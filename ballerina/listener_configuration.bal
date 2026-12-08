@@ -88,8 +88,8 @@ public type ListenerConfiguration record {|
     decimal keepAliveInterval = 15;
     # The base URL clients reach this agent at, e.g.
     # `https://agents.example.com/travel`. The card's interface URL for this
-    # listener is this URL plus the path the service is served at (`/rest` or
-    # `/rpc` unless the service is declared elsewhere, and nothing for the root).
+    # listener is this URL plus the path the service is declared at (nothing for
+    # the root, which is where a service declared without a path is served).
     # Unset, the URL is
     # built from the request's `Host` header and the scheme this listener really
     # serves (`https` when `secureSocket` is configured, otherwise `http`), which

@@ -75,7 +75,7 @@ isolated service class NarrowerService {
 
 function attachError(Service agent, int port) returns string|error {
     JsonRpcListener rpcListener = check new (port);
-    Error? rejected = rpcListener.attach(agent);
+    Error? rejected = rpcListener.attach(agent, "rpc");
     return rejected is Error ? rejected.message() : "attached";
 }
 

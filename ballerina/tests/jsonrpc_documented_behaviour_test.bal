@@ -28,7 +28,7 @@ listener JsonRpcListener rpcScopedAuthListener = new (JSON_RPC_SCOPED_AUTH_TEST_
 
 @test:BeforeSuite
 function startJsonRpcScopedAuthServer() returns error? {
-    check rpcScopedAuthListener.attach(new RpcCallerService(new DefaultHandler(new CountingAgent())));
+    check rpcScopedAuthListener.attach(new RpcCallerService(new DefaultHandler(new CountingAgent())), "rpc");
 }
 
 isolated function rawRpcPost(int port, json body, map<string> headers) returns http:Response|error {
@@ -209,13 +209,13 @@ isolated service class JsonRpcTwoCardsService {
 @test:Config {}
 function testTheCardSourceErrorsNameGetAgentCardForAJsonRpcService() returns error? {
     JsonRpcListener agentListener = check new (JSON_RPC_CARD_RULES_PORT);
-    Error? none = agentListener.attach(new JsonRpcNoCardService());
+    Error? none = agentListener.attach(new JsonRpcNoCardService(), "rpc");
     test:assertTrue(none is InternalError);
     string noneMessage = (<Error>none).message();
     test:assertTrue(noneMessage.includes("or define getAgentCard"), noneMessage);
     test:assertFalse(noneMessage.includes("get agentCard"), "that is the HTTP+JSON resource: " + noneMessage);
 
-    Error? both = agentListener.attach(new JsonRpcTwoCardsService());
+    Error? both = agentListener.attach(new JsonRpcTwoCardsService(), "rpc");
     test:assertTrue(both is InternalError);
     string bothMessage = (<Error>both).message();
     test:assertTrue(bothMessage.includes("@a2a:ServiceConfig or getAgentCard, not both"), bothMessage);
@@ -305,7 +305,7 @@ isolated service class ContextCardRpcService {
 @test:Config {}
 function testAGetAgentCardThatDeclaresAContextIsAcceptedWithAnEmptyOne() returns error? {
     JsonRpcListener rpc = check new (19408);
-    check rpc.attach(new ContextCardRpcService());
+    check rpc.attach(new ContextCardRpcService(), "rpc");
     lock {
         test:assertEquals(contextHeaderCount, 0, "the context of getAgentCard is empty");
     }

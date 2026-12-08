@@ -49,13 +49,14 @@ final readonly & a2a:AgentCard weatherCard = {
 final a2a:DefaultHandler handler = new (new WeatherExecutor());
 
 // Both listeners share one HTTP listener, so one card at /.well-known/agent-card.json lists both interfaces,
-// in the order the services are attached: JSON-RPC (/rpc) first, then HTTP+JSON (/rest).
+// in the order the services are attached: JSON-RPC (/rpc) first, then HTTP+JSON (/rest). A service declared
+// without a path is served at /, so each declares its own.
 final http:Listener shared = check new (listenerPort);
 listener a2a:JsonRpcListener rpcListener = new (shared);
 listener a2a:RestListener restListener = new (shared);
 
 @a2a:ServiceConfig {agentCard: weatherCard}
-isolated service on rpcListener {
+isolated service /rpc on rpcListener {
 
     isolated function init() {
         io:println(string `Weather Agent listening on http://localhost:${listenerPort} (/rpc and /rest)`);
@@ -92,7 +93,7 @@ isolated service on rpcListener {
 }
 
 @a2a:ServiceConfig {agentCard: weatherCard}
-isolated service on restListener {
+isolated service /rest on restListener {
 
     isolated resource function post message\:send(a2a:Context context, a2a:SendMessageRequest request)
             returns a2a:Task|a2a:Message|a2a:Error {

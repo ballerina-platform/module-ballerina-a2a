@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - [Add `JsonRpcListener`, an A2A server over the JSON-RPC binding](https://github.com/ballerina-platform/ballerina-library/issues/9334)
 
+### Changed
+
+- [**Breaking:** a service declared without a path is now served at `/`, as on `http:Listener`; `a2a:RestListener` previously served it at `/rest`. Declare `service /rest on ...` to keep the old address. Clients that discover the agent from its card are unaffected](https://github.com/ballerina-platform/ballerina-library/issues/9334)
+
 ### Fixed
 
 - `ListTasks` treats an empty `contextId`, `pageToken`, `status` or `statusTimestampAfter` as unset, the proto3 default, instead of matching no task or refusing the page token
