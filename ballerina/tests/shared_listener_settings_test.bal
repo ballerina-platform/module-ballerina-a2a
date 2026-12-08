@@ -120,3 +120,50 @@ function testAListenerThatNeverAttachedPassesNothingOn() returns error? {
     check rest.immediateStop();
 }
 
+// The extended card lists every interface the public card does, whichever binding it is fetched over.
+@ServiceConfig {agentCard: rpcTestCard}
+isolated service class RestExtendedCardService {
+    *Service;
+
+    private final DefaultHandler handler;
+
+    isolated function init(DefaultHandler handler) {
+        self.handler = handler;
+    }
+
+    isolated resource function post message\:send(Context context, SendMessageRequest request)
+            returns Task|Message|Error {
+        return self.handler.handleSendMessage(context, request);
+    }
+
+    isolated resource function get extendedAgentCard(Context context, GetExtendedAgentCardRequest request)
+            returns AgentCard|Error {
+        return self.handler.handleGetExtendedAgentCard(context, request);
+    }
+}
+
+@test:Config {}
+function testTheExtendedCardListsEveryInterfaceOverBothBindings() returns error? {
+    DefaultHandler handler = new (new CountingAgent(), extendedAgentCard = rpcTestCard);
+    http:Listener shared = check new (19405);
+    JsonRpcListener rpc = check new (shared, auth = [{jwtValidatorConfig: authTestJwtValidator}]);
+    RestListener rest = check new (shared);
+    check rpc.attach(new RpcExtendedCardService(handler));
+    check rest.attach(new RestExtendedCardService(handler));
+    check rpc.'start();
+    string authorization = "Bearer " + check bearerToken("alice");
+
+    http:Client c = check new ("http://localhost:19405");
+    http:Response overRpc = check c->post("/rpc", {jsonrpc: "2.0", id: 1, method: "GetExtendedAgentCard", params: {}},
+            {"A2A-Version": "1.0", "Authorization": authorization});
+    json rpcCard = check (check overRpc.getJsonPayload()).result;
+    http:Response overRest = check c->get("/rest/extendedAgentCard",
+            {"A2A-Version": "1.0", "Authorization": authorization});
+    json restCard = check overRest.getJsonPayload();
+    foreach json card in [rpcCard, restCard] {
+        map<string> urls = check interfaceUrls(card);
+        test:assertEquals(urls["JSONRPC"], "http://localhost:19405/rpc", card.toString());
+        test:assertEquals(urls["HTTP+JSON"], "http://localhost:19405/rest", card.toString());
+    }
+    check rpc.immediateStop();
+}

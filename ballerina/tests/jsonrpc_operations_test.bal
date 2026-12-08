@@ -241,3 +241,122 @@ function testAJsonRpcListenerWithAnUnusableCertificateIsNotCreated() {
             secureSocket = {key: {certFile: "/no/such/server.crt", keyFile: "/no/such/server.key"}});
     test:assertTrue(created is Error, "a certificate that does not exist cannot secure a listener");
 }
+
+// An empty ListTasks filter is the proto3 default of a string field, the same as leaving it out, over both bindings.
+@test:Config {}
+function testAnEmptyListTasksFilterIsNoFilterOverBothBindings() returns error? {
+    _ = check rpcCall(SHARED_HTTP_TEST_PORT, "SendMessage", rpcSendParams("empty-filter-1"));
+    json all = check rpcCall(SHARED_HTTP_TEST_PORT, "ListTasks", {});
+    json total = check all.result.totalSize;
+    test:assertTrue(total is int && total > 0, all.toString());
+    json[] emptyFilters = [{contextId: ""}, {pageToken: ""}, {status: ""}, {statusTimestampAfter: ""}];
+    foreach json params in emptyFilters {
+        json reply = check rpcCall(SHARED_HTTP_TEST_PORT, "ListTasks", params);
+        test:assertEquals(check reply.result.totalSize, total, params.toString());
+    }
+    http:Client rest = check new (string `http://localhost:${SHARED_HTTP_TEST_PORT}`);
+    foreach string query in ["contextId=", "pageToken=", "status=", "statusTimestampAfter="] {
+        http:Response response = check rest->get("/rest/tasks?" + query, {"A2A-Version": "1.0"});
+        test:assertEquals(response.statusCode, 200, query);
+        json body = check response.getJsonPayload();
+        test:assertEquals(check body.totalSize, total, query);
+    }
+}
+
+// The send and push-config methods decode their params with the HTTP+JSON body decoders, which call a bad body an
+// invalid request; over JSON-RPC the request object was fine and only its params were wrong.
+@test:Config {}
+function testParamsThatDoNotDecodeAreInvalidParamsForEveryMethod() returns error? {
+    [string, json][] cases = [
+        ["SendMessage", {message: 5}],
+        ["SendStreamingMessage", {message: 5}],
+        ["CreateTaskPushNotificationConfig", {taskId: "t-1", url: 5}]
+    ];
+    foreach [string, json] [method, params] in cases {
+        json reply = check rpcCall(JSON_RPC_TEST_PORT, method, params);
+        test:assertEquals(check reply.'error.code, -32602, method);
+    }
+}
+
+// An operation that fails with an error carrying an HTTP status, such as a call to another agent that was refused
+// with 401, failed on the agent's side: the caller sees -32603 or a 500, not the other agent's status.
+isolated service class UpstreamRefusedRpcService {
+    *Service;
+
+    isolated remote function getAgentCard() returns AgentCard|Error => rpcTestCard;
+
+    isolated remote function sendMessage(SendMessageRequest request) returns Task|Message|Error =>
+        error AuthenticationError("the other agent refused the credentials", message = "refused", code = 401);
+}
+
+@ServiceConfig {agentCard: rpcTestCard}
+isolated service class UpstreamRefusedRestService {
+    *Service;
+
+    isolated resource function post message\:send(SendMessageRequest request) returns Task|Message|Error =>
+        error AuthenticationError("the other agent refused the credentials", message = "refused", code = 401);
+}
+
+@test:Config {}
+function testAnHttpStatusAnOperationFailedWithIsNotPassedOn() returns error? {
+    test:assertEquals(jsonRpcCodeOf(error InternalError("x", message = "x", code = 500)), -32603);
+    test:assertEquals(jsonRpcCodeOf(error InternalError("x", message = "x", code = -32001)), -32001);
+    JsonRpcListener rpc = check new (19401);
+    check rpc.attach(new UpstreamRefusedRpcService());
+    check rpc.'start();
+    RestListener rest = check new (19402);
+    check rest.attach(new UpstreamRefusedRestService());
+    check rest.'start();
+    json reply = check rpcCall(19401, "SendMessage", rpcSendParams("upstream-401"));
+    test:assertEquals(check reply.'error.code, -32603, reply.toString());
+    http:Client c = check new ("http://localhost:19402");
+    http:Response response = check c->post("/rest/message:send", rpcSendParams("upstream-401-rest"),
+            {"A2A-Version": "1.0"});
+    test:assertEquals(response.statusCode, 500);
+    test:assertFalse(response.hasHeader("WWW-Authenticate"), "the challenge is the other agent's, not this one's");
+    check rpc.immediateStop();
+    check rest.immediateStop();
+}
+
+// A tenant declared on the card's interface stays on the published interface, and a request routed under it is
+// served over both bindings; any other tenant is refused.
+final AgentCard & readonly tenantTestCard = {
+    name: "Tenant Agent",
+    description: "Serves the acme tenant",
+    version: "1.0.0",
+    skills: [{id: "echo", name: "Echo", description: "Echoes text", tags: ["echo"]}],
+    defaultInputModes: ["text"],
+    defaultOutputModes: ["text"],
+    capabilities: {},
+    supportedInterfaces: [
+        {url: "", protocolBinding: "JSONRPC", protocolVersion: "1.0", tenant: "acme"},
+        {url: "", protocolBinding: "HTTP+JSON", protocolVersion: "1.0", tenant: "acme"}
+    ]
+};
+
+@test:Config {}
+function testATenantDeclaredOnTheCardIsServedOverBothBindings() returns error? {
+    DefaultHandler handler = new (new CountingAgent());
+    JsonRpcListener rpc = check new (19403);
+    check rpc.attach(new RpcService(handler, tenantTestCard));
+    check rpc.'start();
+    RestListener rest = check new (19404);
+    check rest.attach(new FullService(handler, tenantTestCard));
+    check rest.'start();
+
+    json card = check fetchCard(19403);
+    json[] interfaces = check (check card.supportedInterfaces).ensureType();
+    test:assertEquals(check interfaces[0].tenant, "acme", card.toString());
+    json served = check rpcCall(19403, "ListTasks", {tenant: "acme"});
+    test:assertTrue(served.result is map<json>, served.toString());
+    json refused = check rpcCall(19403, "ListTasks", {tenant: "other"});
+    test:assertEquals(check refused.'error.code, -32602);
+
+    http:Client c = check new ("http://localhost:19404");
+    http:Response ok = check c->get("/rest/acme/tasks", {"A2A-Version": "1.0"});
+    test:assertEquals(ok.statusCode, 200);
+    http:Response other = check c->get("/rest/other/tasks", {"A2A-Version": "1.0"});
+    test:assertEquals(other.statusCode, 400);
+    check rpc.immediateStop();
+    check rest.immediateStop();
+}

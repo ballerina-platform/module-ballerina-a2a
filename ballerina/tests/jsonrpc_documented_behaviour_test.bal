@@ -99,10 +99,10 @@ function testValidateListTasksRequestChecksOnlyWhatTheTypeCannot() {
 
 @test:Config {}
 function testAMalformedPushConfigIsAnInvalidRequestOverBothBindings() returns error? {
-    // HTTP+JSON, which 0.8.0 serves, reports a body that does not match the config as an invalid request, so
-    // JSON-RPC does too.
+    // The shared decoder reports a body that does not match the config as an invalid request, which HTTP+JSON serves
+    // as a 400; over JSON-RPC the request object was well formed and only its params were wrong, so it is -32602.
     json reply = check rpcCall(JSON_RPC_TEST_PORT, "CreateTaskPushNotificationConfig", {taskId: "t", url: 5});
-    test:assertEquals(check reply.'error.code, -32600);
+    test:assertEquals(check reply.'error.code, -32602);
     TaskPushNotificationConfig|Error fromRest = decodePushConfigRequest({url: 5}, "t");
     test:assertTrue(fromRest is InternalError && fromRest.detail().code == -32600);
     TaskPushNotificationConfig|Error fromRpc = decodePushConfigRequest({url: 5, taskId: "t"});
@@ -263,4 +263,50 @@ function testListTasksStatusGivenAsAnOrdinalIsReadAsTheState() returns error? {
     // A number naming no state, or a name, is left as it came.
     test:assertEquals(statusOrdinalAsName({"status": 99}), {"status": 99});
     test:assertEquals(statusOrdinalAsName({"status": "TASK_STATE_FAILED"}), {"status": "TASK_STATE_FAILED"});
+}
+
+// A notification is a well-formed request without an id. A body that is not a valid request object is answered,
+// with a null id, whether or not it has an id (JSON-RPC 2.0 section 5).
+@test:Config {}
+function testAnInvalidRequestWithoutAnIdIsAnsweredWithANullId() returns error? {
+    json[] badParams = [5, (), "x"];
+    foreach json params in badParams {
+        http:Response response = check rawRpcPost(JSON_RPC_TEST_PORT, {jsonrpc: "2.0", method: "ListTasks", params},
+                {"A2A-Version": "1.0"});
+        test:assertEquals(response.statusCode, 200, params.toString());
+        json body = check response.getJsonPayload();
+        test:assertEquals(check body.id, (), body.toString());
+        test:assertEquals(check body.'error.code, -32600, body.toString());
+    }
+    http:Response notified = check rawRpcPost(JSON_RPC_TEST_PORT, {jsonrpc: "2.0", method: "ListTasks", params: {}},
+            {"A2A-Version": "1.0"});
+    test:assertEquals(notified.statusCode, 204);
+}
+
+// `getAgentCard` and `get agentCard` may declare an `a2a:Context`; it is accepted, as in 1.0.0, and always empty,
+// since the card is built when the service is attached.
+isolated int contextHeaderCount = -1;
+
+isolated service class ContextCardRpcService {
+    *Service;
+
+    isolated remote function getAgentCard(Context context) returns AgentCard|Error {
+        int count = context.headers.length() + (context?.identity is () ? 0 : 1);
+        lock {
+            contextHeaderCount = count;
+        }
+        return rpcTestCard;
+    }
+
+    isolated remote function sendMessage(SendMessageRequest request) returns Task|Message|Error =>
+        error UnsupportedOperationError("not used", message = "not used");
+}
+
+@test:Config {}
+function testAGetAgentCardThatDeclaresAContextIsAcceptedWithAnEmptyOne() returns error? {
+    JsonRpcListener rpc = check new (19408);
+    check rpc.attach(new ContextCardRpcService());
+    lock {
+        test:assertEquals(contextHeaderCount, 0, "the context of getAgentCard is empty");
+    }
 }

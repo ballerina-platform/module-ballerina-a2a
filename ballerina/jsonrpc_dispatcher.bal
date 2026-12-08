@@ -90,7 +90,8 @@ isolated service class JsonRpcDispatcherService {
             return rpcErrorResponse(id, JSON_RPC_INVALID_REQUEST,
                     "Invalid Request: `params` must be an object or an array when present");
         }
-        // A request without an `id` is a notification, which JSON-RPC 2.0 never answers.
+        // A well-formed request without an `id` is a notification, which JSON-RPC 2.0 never answers. The checks above
+        // answer even without one, with a `null` id: a body that is not a valid request object is not a notification.
         boolean notification = !payload.hasKey("id");
         string method = <string>payload["method"];
 
@@ -169,7 +170,8 @@ isolated service class JsonRpcDispatcherService {
             returns json|stream<StreamResponse, Error?>|Error {
         match method {
             "SendMessage" => {
-                SendMessageRequest request = check decodeSendMessageRequest(params);
+                SendMessageRequest request =
+                    <SendMessageRequest>check asInvalidParams(decodeSendMessageRequest(params));
                 check self.checkInputModes(request);
                 check self.checkInlinePushConfig(request, "sendMessage");
                 Task|Message sent = check self.binding.sendMessage(context, request);
@@ -184,7 +186,8 @@ isolated service class JsonRpcDispatcherService {
                 if !self.card.capabilities.streaming {
                     return serverStreamingUnsupportedError("sendStreamingMessage");
                 }
-                SendMessageRequest request = check decodeSendMessageRequest(params);
+                SendMessageRequest request =
+                    <SendMessageRequest>check asInvalidParams(decodeSendMessageRequest(params));
                 check self.checkInputModes(request);
                 check self.checkInlinePushConfig(request, "sendStreamingMessage");
                 return self.binding.sendStreamingMessage(context, request);
@@ -202,7 +205,7 @@ isolated service class JsonRpcDispatcherService {
             }
             "ListTasks" => {
                 ListTasksRequest request = <ListTasksRequest>check decodeParams(
-                        statusOrdinalAsName(withoutUnsetStatus(params)), ListTasksRequest);
+                        statusOrdinalAsName(withoutUnsetFilters(params)), ListTasksRequest);
                 check validateListTasksRequest(request);
                 return resultJson(check self.binding.listTasks(context, request));
             }
@@ -214,11 +217,12 @@ isolated service class JsonRpcDispatcherService {
                 GetExtendedAgentCardRequest request =
                     <GetExtendedAgentCardRequest>check decodeParams(params, GetExtendedAgentCardRequest);
                 AgentCard supplied = check self.binding.getExtendedAgentCard(context, request);
-                return encodeAgentCardForWire(self.withInterfaceUrl(self.cards.extendedCard(supplied), req));
+                return encodeAgentCardForWire(self.extendedCardFor(supplied, req));
             }
             "CreateTaskPushNotificationConfig" => {
                 check self.requirePushNotifications();
-                TaskPushNotificationConfig request = check decodePushConfigRequest(params);
+                TaskPushNotificationConfig request =
+                    <TaskPushNotificationConfig>check asInvalidParams(decodePushConfigRequest(params));
                 return (check self.binding.createTaskPushNotificationConfig(context, request)).toJson();
             }
             "GetTaskPushNotificationConfig" => {
@@ -256,6 +260,24 @@ isolated service class JsonRpcDispatcherService {
                 && !self.binding.isDefined("handleCreateTaskPushNotificationConfig") {
             return serverPushNotificationsUnsupportedError(operation);
         }
+    }
+
+    # The extended card to serve: every interface the public card lists, or this
+    # binding's own when the request names no host and no public URL is set.
+    #
+    # + supplied - The extended card the service returned
+    # + req - The request it is served in response to
+    # + return - The card
+    private isolated function extendedCardFor(AgentCard supplied, http:Request req) returns AgentCard {
+        AgentCard card = self.cards.extendedCard(supplied);
+        string|http:HeaderNotFoundError host = req.getHeader("Host");
+        if host is string || self.publicUrl is string {
+            AgentCard? everywhere = self.cards.withSharedInterfaces(card, host is string ? host : "");
+            if everywhere is AgentCard {
+                return everywhere;
+            }
+        }
+        return self.withInterfaceUrl(card, req);
     }
 
     # A card with its JSON-RPC interface URL filled in, as for the REST wire.
@@ -368,23 +390,31 @@ isolated function renameSnakeCaseKeys(json params) returns json|Error {
     return renamed;
 }
 
-# A `status` filter naming no state is no filter. The @a2a-js/sdk sends
+# A ListTasks filter that holds its protobuf default is no filter. The @a2a-js/sdk sends
 # `"status": "UNRECOGNIZED"` (the placeholder its generated enum uses for a
 # value it was not given) with every ListTasks call, and the protobuf default
-# is TASK_STATE_UNSPECIFIED; neither selects tasks.
+# is TASK_STATE_UNSPECIFIED; neither selects tasks. `contextId` and `pageToken`
+# are plain proto3 strings, so an empty one is the same as an absent one, and so
+# is an empty `status` or `statusTimestampAfter`.
 #
 # + params - The request's `params`
-# + return - `params` without such a `status`
-isolated function withoutUnsetStatus(json params) returns json {
-    if params is map<json> {
-        json status = params["status"];
-        if status == "UNRECOGNIZED" || status == "TASK_STATE_UNSPECIFIED" || status == 0 {
-            map<json> kept = {...params};
-            _ = kept.remove("status");
-            return kept;
+# + return - `params` without such filters
+isolated function withoutUnsetFilters(json params) returns json {
+    if params !is map<json> {
+        return params;
+    }
+    map<json> kept = params;
+    foreach string name in ["status", "contextId", "pageToken", "statusTimestampAfter"] {
+        json value = kept[name];
+        if value == "" || (name == "status"
+                && (value == "UNRECOGNIZED" || value == "TASK_STATE_UNSPECIFIED" || value == 0)) {
+            if kept === params {
+                kept = {...params};
+            }
+            _ = kept.remove(name);
         }
     }
-    return params;
+    return kept;
 }
 
 # A `status` filter given as the enum's number, which the protobuf JSON mapping allows, becomes the state's name,
@@ -432,6 +462,23 @@ isolated function resultJson(anydata value) returns json|Error {
     return wired;
 }
 
+# Reports a `params` that the shared HTTP+JSON decoders refused as invalid params
+# (-32602). Those decoders read a request body and call a bad one an invalid
+# request (-32600), but over JSON-RPC the request object itself was well formed:
+# only its `params` were wrong. Over HTTP+JSON both are a 400.
+#
+# + decoded - What the decoder returned
+# + return - The decoded request, or the error as an `invalidParams` one
+isolated function asInvalidParams(SendMessageRequest|TaskPushNotificationConfig|Error decoded)
+        returns SendMessageRequest|TaskPushNotificationConfig|Error {
+    if decoded is InvalidRequestError && decoded.detail()?.code == -32600 {
+        json data = decoded.detail()?.data;
+        json fieldName = data is map<json> ? data["field"] : ();
+        return invalidParams(decoded.message(), fieldName is string ? fieldName : ());
+    }
+    return decoded;
+}
+
 # Decodes a request's `params` into its record, reporting a mismatch as the
 # caller's mistake.
 #
@@ -447,13 +494,18 @@ isolated function decodeParams(json params, typedesc<anydata> targetType) return
 }
 
 # The JSON-RPC error code for an A2A error: the code the error carries when it
-# has one, otherwise the code its type has in specification section 5.4.
+# is a JSON-RPC code (-32768 to -32000), otherwise the code its type has in
+# specification section 5.4, and -32603 (internal error) for any other.
+#
+# An error can carry an HTTP status as its code: one an `a2a:Client` returned
+# inside the agent's own code, such as a 401 from an agent it called. That
+# status is not this agent's answer, so it is not passed on as the code.
 #
 # + err - The error
 # + return - The code
 isolated function jsonRpcCodeOf(Error err) returns int {
     int? code = err.detail()?.code;
-    if code is int {
+    if code is int && code >= -32768 && code <= -32000 {
         return code;
     }
     if err is TaskNotFoundError {
