@@ -21,44 +21,80 @@
 import ballerina/http;
 import ballerina/log;
 
-# The card of the agent a listener serves, and the bindings it is served over.
+# The card of the agent a listener serves, the bindings it is served over, and
+# the settings those bindings share: one `http:Listener` publishes one card, so
+# the listeners on it authenticate callers the same way, through one
+# authenticator, and are reached at one public URL.
 isolated class CardRegistry {
     private AgentCard? card = ();
     private (http:ListenerAuthConfig[] & readonly)? auth = ();
+    private ListenerAuthenticator? authenticator = ();
     private string? publicUrl = ();
     private boolean validateInputModes = false;
     private string[][] bindings = [];
 
-    # Records a service's card and binding.
+    # Records a service's card and binding, and works out the settings it is
+    # served with.
     #
-    # The bindings on one `http:Listener` publish one card, so a second binding
-    # must carry the same card, authenticate callers the same way and be
-    # reached at the same public URL.
+    # The first binding's settings are the card's. A later one that sets no
+    # `auth` or no `publicUrl` takes the card's, and one with the card's `auth`
+    # shares its authenticator, so a JWKS is fetched and cached once, and a
+    # token is introspected once, whichever binding it arrives on. Only
+    # listeners that attached a service are here, so one that was built and
+    # never attached passes nothing on. Everything is decided under this
+    # object's lock, so two listeners attaching at once cannot both take
+    # themselves for the first.
     #
-    # + served - The derived card the service will be served with
+    # A later binding must then carry the same card, `auth`, `publicUrl` and
+    # `validateInputModes`. One attached first without `auth`, followed by one
+    # with it, is refused: the first would otherwise be served without the
+    # authentication its card says the agent has.
+    #
+    # + httpListener - The listener the card is published on
+    # + interfaceScheme - The scheme that listener serves
+    # + supplied - The card the service declared
+    # + capabilities - What the service's operations imply
     # + protocolBinding - The binding, e.g. `HTTP+JSON`
     # + mountPath - The path it is mounted at
-    # + auth - The listener's `auth`, if any
-    # + publicUrl - The listener's public URL, if any
+    # + auth - The listener's own `auth`, if any
+    # + publicUrl - The listener's own public URL, already normalised, if any
+    # + authenticator - The authenticator built from the listener's own `auth`, if any
     # + validateInputModes - Whether the listener checks message parts against the card's input modes
-    # + return - An `a2a:InternalError` if the card, `auth` or `publicUrl`
-    #            differs, or the path is taken
-    isolated function add(AgentCard served, string protocolBinding, string mountPath,
-            (http:ListenerAuthConfig[] & readonly)? auth, string? publicUrl, boolean validateInputModes)
-            returns Error? {
-        json servedWithoutInterfaces = withoutInterfaces(served).toJson();
-        // The tenant the service declared on this binding's interface, if any, stays on the interface.
-        string tenant = declaredTenant(served, protocolBinding) ?: "";
+    # + extendedCardRefusal - The message for a service that defines the extended card with no `auth` in effect
+    # + return - The settings and cards the binding is served with, or an
+    #            `a2a:InternalError` if the extended card would be served
+    #            without `auth`, the card, `auth`, `publicUrl` or
+    #            `validateInputModes` differs, or the path is taken
+    isolated function add(http:Listener httpListener, string interfaceScheme, AgentCard & readonly supplied,
+            Capabilities & readonly capabilities, string protocolBinding, string mountPath, ReadonlyAuth auth,
+            string? publicUrl, ListenerAuthenticator? authenticator, boolean validateInputModes,
+            string extendedCardRefusal) returns CardBinding|Error {
         lock {
+            boolean first = self.card is ();
+            ReadonlyAuth effectiveAuth = first ? auth : auth ?: self.auth;
+            string? effectivePublicUrl = first ? publicUrl : publicUrl ?: self.publicUrl;
+            // The authenticator belongs to the `auth` it was built from, so it is shared only when that is the `auth`
+            // in use.
+            ListenerAuthenticator? effectiveAuthenticator =
+                !first && (auth is () || (auth == self.auth && self.authenticator !is ()))
+                ? self.authenticator : authenticator;
+            // Refused before anything is bound: [specification section 13.3](https://a2a-protocol.org/latest/specification/#133-extended-agent-card-access-control)
+            // says `GetExtendedAgentCard` MUST require authentication, so a service that would serve it to anyone
+            // must not start.
+            if capabilities.extendedAgentCard && effectiveAuthenticator is () {
+                return error InternalError(extendedCardRefusal, message = extendedCardRefusal);
+            }
+            ServedCards cards = new (effectiveAuth, capabilities, protocolBinding, httpListener, interfaceScheme);
+            AgentCard & readonly served = cards.publicCard(supplied).cloneReadOnly();
             AgentCard? existing = self.card;
             if existing is AgentCard {
                 string? mismatch = ();
-                if withoutInterfaces(existing).toJson() != servedWithoutInterfaces {
+                if withoutInterfaces(existing).toJson() != withoutInterfaces(served).toJson() {
                     mismatch = "declare the same agent card and define the same "
                         + "capabilities (streaming, push notifications, extended card)";
-                } else if auth != self.auth {
+                } else if effectiveAuth != self.auth {
                     mismatch = "be on listeners that configure the same `auth`";
-                } else if publicUrl != self.publicUrl {
+                } else if effectivePublicUrl != self.publicUrl {
                     mismatch = "be on listeners that set the same `publicUrl`";
                 } else if validateInputModes != self.validateInputModes {
                     // The accepted media types come from the shared card, so one binding would enforce it and the
@@ -82,11 +118,14 @@ isolated class CardRegistry {
                     return error InternalError(msg, message = msg);
                 }
             }
-            self.card = served.cloneReadOnly();
-            self.auth = auth;
-            self.publicUrl = publicUrl;
+            self.card = served;
+            self.auth = effectiveAuth;
+            self.authenticator = effectiveAuthenticator;
+            self.publicUrl = effectivePublicUrl;
             self.validateInputModes = validateInputModes;
-            self.bindings.push([protocolBinding, mountPath, tenant]);
+            // The tenant the service declared on this binding's interface, if any, stays on the interface.
+            self.bindings.push([protocolBinding, mountPath, declaredTenant(served, protocolBinding) ?: ""]);
+            return new (cards, served, effectiveAuthenticator, effectivePublicUrl);
         }
     }
 
@@ -106,6 +145,7 @@ isolated class CardRegistry {
             if self.bindings.length() == 0 {
                 self.card = ();
                 self.auth = ();
+                self.authenticator = ();
                 self.publicUrl = ();
                 self.validateInputModes = false;
             }
@@ -196,77 +236,32 @@ isolated function withoutInterfaces(AgentCard card) returns AgentCard {
 // interface, and the last one to detach releases them.
 isolated [http:Listener, CardRegistry, CardService][] sharedCardStates = [];
 
-# The `auth`, `publicUrl` and authenticator of the first A2A listener that attached a service on an `http:Listener`. A
-# listener on the same `http:Listener` that sets neither `auth` nor `publicUrl` takes them when it attaches, since the
-# listeners publish one card and must agree on both, and one with the same `auth` shares the authenticator, so an
-# identity provider is asked once and not once per binding. A listener that was only built, and never attached, passes
-# nothing on. Only a listener built on an `http:Listener` of the application's own is recorded: one that makes its own
-# has nobody to share it with.
-isolated [http:Listener, ReadonlyAuth, string?, ListenerAuthenticator?][] sharedListenerSettings = [];
-
 # A listener's `auth`, frozen.
 type ReadonlyAuth (http:ListenerAuthConfig[] & readonly)?;
 
-# What a listener on `httpListener` serves a service with, once the settings it leaves unset are taken from the listener
-# that attached on it before.
-#
-# Only the listener that attaches later inherits. One attached first without `auth`, followed by one with it, is still
-# refused when the second attaches: a service must not end up without the authentication its card was said to have.
-#
-# + httpListener - What the listener is built on
-# + auth - The `auth` the listener was given, if any
-# + publicUrl - The `publicUrl` the listener was given, already normalised, if any
-# + authenticator - The authenticator built from `auth`, if any
-# + return - The `auth`, the `publicUrl` and the authenticator to serve with
-isolated function inheritedSettings(http:Listener httpListener, ReadonlyAuth auth, string? publicUrl,
-        ListenerAuthenticator? authenticator) returns [ReadonlyAuth, string?, ListenerAuthenticator?] {
-    ReadonlyAuth earlierAuth = ();
-    string? earlierPublicUrl = ();
-    ListenerAuthenticator? earlierAuthenticator = ();
-    boolean found = false;
-    lock {
-        foreach [http:Listener, ReadonlyAuth, string?, ListenerAuthenticator?] [existing, existingAuth,
-                existingPublicUrl, existingAuthenticator] in sharedListenerSettings {
-            if existing === httpListener {
-                earlierAuth = existingAuth;
-                earlierPublicUrl = existingPublicUrl;
-                earlierAuthenticator = existingAuthenticator;
-                found = true;
-                break;
-            }
-        }
-    }
-    if !found {
-        return [auth, publicUrl, authenticator];
-    }
-    ReadonlyAuth effectiveAuth = auth ?: earlierAuth;
-    // The authenticator belongs to the `auth` it was built from, so it is shared only when that is the `auth` in use.
-    ListenerAuthenticator? effectiveAuthenticator = auth is () || (auth == earlierAuth && earlierAuthenticator !is ())
-        ? earlierAuthenticator : authenticator;
-    return [effectiveAuth, publicUrl ?: earlierPublicUrl, effectiveAuthenticator];
-}
+# What a binding is served with, once `addCardBinding` has entered it on the card.
+isolated class CardBinding {
+    # Derives the cards the binding serves
+    final ServedCards cards;
+    # The public card, as the binding's dispatcher holds it
+    final AgentCard & readonly served;
+    # The authenticator in effect, the listener's own or the one shared on the `http:Listener`
+    final ListenerAuthenticator? authenticator;
+    # The public URL in effect, the listener's own or the one shared on the `http:Listener`
+    final string? publicUrl;
 
-# Records the settings a listener attached a service with on an `http:Listener`, unless an earlier one already did.
-#
-# + httpListener - The listener the A2A listener was built on
-# + auth - The `auth` the service was attached with
-# + publicUrl - The normalised `publicUrl` the service was attached with
-# + authenticator - The authenticator for that `auth`, if any
-isolated function rememberSharedSettings(http:Listener httpListener, (http:ListenerAuthConfig[] & readonly)? auth,
-        string? publicUrl, ListenerAuthenticator? authenticator) {
-    lock {
-        foreach [http:Listener, ReadonlyAuth, string?, ListenerAuthenticator?] [existing, _, _, _] in
-                sharedListenerSettings {
-            if existing === httpListener {
-                return;
-            }
-        }
-        sharedListenerSettings.push([httpListener, auth, publicUrl, authenticator]);
+    isolated function init(ServedCards cards, AgentCard & readonly served, ListenerAuthenticator? authenticator,
+            string? publicUrl) {
+        self.cards = cards;
+        self.served = served;
+        self.authenticator = authenticator;
+        self.publicUrl = publicUrl;
     }
 }
 
 # Adds an interface to the card served on an `http:Listener`, creating the card
-# state and mounting its card service when it is the first.
+# state and mounting its card service when it is the first, and works out the
+# settings the binding is served with (`CardRegistry.add`).
 #
 # Everything happens under the lock that records the state, so a concurrent
 # attach sees either no card state or one whose card service is mounted, and
@@ -275,32 +270,38 @@ isolated function rememberSharedSettings(http:Listener httpListener, (http:Liste
 #
 # + httpListener - The listener the cards are served on
 # + interfaceScheme - The scheme the listener serves
-# + served - The derived card the service will be served with
+# + supplied - The card the service declared
+# + capabilities - What the service's operations imply
 # + protocolBinding - The binding, e.g. `HTTP+JSON`
 # + mountPath - The path it is mounted at
-# + auth - The listener's `auth`, if any
-# + publicUrl - The listener's public URL, if any
+# + auth - The listener's own `auth`, if any
+# + publicUrl - The listener's own public URL, if any
+# + authenticator - The authenticator built from the listener's own `auth`, if any
 # + validateInputModes - Whether the listener checks message parts against the card's input modes
-# + return - An `a2a:Error` if the card, `auth` or `publicUrl` differs from the
-#            bindings already there, the path is taken, or the card service
+# + extendedCardRefusal - The message for a service that defines the extended card with no `auth` in effect
+# + return - What the binding is served with, or an `a2a:Error` if `CardRegistry.add` refuses it or the card service
 #            cannot be mounted
-isolated function addCardBinding(http:Listener httpListener, string interfaceScheme, AgentCard & readonly served,
-        string protocolBinding, string mountPath, (http:ListenerAuthConfig[] & readonly)? auth,
-        string? publicUrl, boolean validateInputModes) returns Error? {
+isolated function addCardBinding(http:Listener httpListener, string interfaceScheme, AgentCard & readonly supplied,
+        Capabilities & readonly capabilities, string protocolBinding, string mountPath, ReadonlyAuth auth,
+        string? publicUrl, ListenerAuthenticator? authenticator, boolean validateInputModes,
+        string extendedCardRefusal) returns CardBinding|Error {
     lock {
         foreach [http:Listener, CardRegistry, CardService] [existingListener, registry, _] in sharedCardStates {
             if existingListener === httpListener {
-                return registry.add(served, protocolBinding, mountPath, auth, publicUrl, validateInputModes);
+                return registry.add(httpListener, interfaceScheme, supplied, capabilities, protocolBinding, mountPath,
+                        auth, publicUrl, authenticator, validateInputModes, extendedCardRefusal);
             }
         }
         CardRegistry registry = new;
-        check registry.add(served, protocolBinding, mountPath, auth, publicUrl, validateInputModes);
+        CardBinding added = check registry.add(httpListener, interfaceScheme, supplied, capabilities, protocolBinding,
+                mountPath, auth, publicUrl, authenticator, validateInputModes, extendedCardRefusal);
         CardService cardService = new (registry, interfaceScheme);
         error? mounted = httpListener.attach(cardService, CARD_BASE_PATH);
         if mounted is error {
             return wrapTransportError(mounted);
         }
         sharedCardStates.push([httpListener, registry, cardService]);
+        return added;
     }
 }
 
@@ -314,7 +315,6 @@ isolated function addCardBinding(http:Listener httpListener, string interfaceSch
 # + httpListener - The listener the cards are served on
 # + mountPath - The interface's mount path
 isolated function removeCardBinding(http:Listener httpListener, string mountPath) {
-    boolean released = false;
     lock {
         foreach int i in 0 ..< sharedCardStates.length() {
             [http:Listener, CardRegistry, CardService] [existingListener, registry, cardService] =
@@ -329,31 +329,13 @@ isolated function removeCardBinding(http:Listener httpListener, string mountPath
                     log:printWarn("could not detach the agent card service", 'error = detached);
                 } else {
                     _ = sharedCardStates.remove(i);
-                    released = true;
                 }
             }
             break;
         }
     }
-    if released {
-        // Nothing is published on it any more, so what the next listener leaves unset is its own.
-        forgetSharedSettings(httpListener);
-    }
 }
 
-# Forgets the settings recorded for an `http:Listener`.
-#
-# + httpListener - The listener nothing is published on any more
-isolated function forgetSharedSettings(http:Listener httpListener) {
-    lock {
-        foreach int i in 0 ..< sharedListenerSettings.length() {
-            if sharedListenerSettings[i][0] === httpListener {
-                _ = sharedListenerSettings.remove(i);
-                break;
-            }
-        }
-    }
-}
 
 # The path the public Agent Card is served at (specification section 8.2). The
 # card service is mounted at exactly this path, and not at `/` with a resource

@@ -167,3 +167,42 @@ function testTheExtendedCardListsEveryInterfaceOverBothBindings() returns error?
     }
     check rpc.immediateStop();
 }
+
+// Two listeners attaching on one `http:Listener` at the same moment: the settings are decided under the card
+// registry's one lock, so the listener that sets nothing either inherits `auth` and `publicUrl` from the other or is
+// the first itself. It is never refused for a mismatch it would not have had one step later. When it is first, the
+// one with `auth` is refused, by the rule that a listener attached without `auth` cannot be joined by one with it
+// (its card, with the security schemes `auth` derives, is the first difference found).
+@test:Config {}
+function testTwoListenersAttachingAtOnceNeverRefuseTheOneThatInherits() returns error? {
+    foreach int round in 0 ..< 20 {
+        http:Listener shared = check new (19373 + round);
+        JsonRpcListener withAuth = check new (shared, auth = [{jwtValidatorConfig: authTestJwtValidator}],
+                publicUrl = "https://agents.example.com");
+        RestListener inheriting = check new (shared);
+        DefaultHandler handler = new (new CountingAgent());
+        future<error?> firstAttach = start withAuth.attach(new RpcService(handler, rpcTestCard), "rpc");
+        future<error?> secondAttach = start inheriting.attach(new FullService(handler, rpcTestCard), "rest");
+        error? first = wait firstAttach;
+        error? second = wait secondAttach;
+        test:assertTrue(second is (), string `round ${round}: the listener that sets nothing was refused: ${
+                second is error ? second.message() : ""}`);
+        if first is error {
+            // Its card carries the security schemes its `auth` derives, which the first card does not.
+            test:assertTrue(first.message().startsWith("every a2a:Service attached to one http:Listener must"),
+                    first.message());
+            continue;
+        }
+        AgentCard? card = ();
+        lock {
+            foreach [http:Listener, CardRegistry, CardService] [existing, registry, _] in sharedCardStates {
+                if existing === shared {
+                    card = registry.served("http", "localhost");
+                }
+            }
+        }
+        test:assertTrue(card is AgentCard && card?.securitySchemes !is (), "the second listener took the `auth`");
+        test:assertEquals(check interfaceUrls((<AgentCard>card).toJson()),
+                {"JSONRPC": "https://agents.example.com/rpc", "HTTP+JSON": "https://agents.example.com/rest"});
+    }
+}
