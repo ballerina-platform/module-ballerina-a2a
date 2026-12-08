@@ -40,6 +40,7 @@ isolated class CardRegistry {
     # + mountPath - The path it is mounted at
     # + auth - The listener's `auth`, if any
     # + publicUrl - The listener's public URL, if any
+    # + validateInputModes - Whether the listener checks message parts against the card's input modes
     # + return - An `a2a:InternalError` if the card, `auth` or `publicUrl`
     #            differs, or the path is taken
     isolated function add(AgentCard served, string protocolBinding, string mountPath,
@@ -224,6 +225,7 @@ isolated function rememberSharedSettings(http:Listener httpListener, (http:Liste
 # + mountPath - The path it is mounted at
 # + auth - The listener's `auth`, if any
 # + publicUrl - The listener's public URL, if any
+# + validateInputModes - Whether the listener checks message parts against the card's input modes
 # + return - An `a2a:Error` if the card, `auth` or `publicUrl` differs from the
 #            bindings already there, the path is taken, or the card service
 #            cannot be mounted

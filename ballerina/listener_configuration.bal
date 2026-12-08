@@ -110,7 +110,7 @@ public type ListenerConfiguration record {|
     # `ContentTypeNotSupportedError` (an HTTP 400 over HTTP+JSON, a JSON-RPC
     # error with code -32005 over JSON-RPC) for a message part whose
     # `mediaType` the agent card does not declare, per [specification section
-    # 3.1.1](https://a2a-protocol.org/latest/specification/#311-a2a-specific-errors)
+    # 3.3.2](https://a2a-protocol.org/latest/specification/#332-error-handling)
     # and the "SHOULD reject unexpected media types" of section 13.
     #
     # The media types accepted are the card's `defaultInputModes` together with

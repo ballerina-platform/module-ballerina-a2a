@@ -80,15 +80,17 @@ public isolated class JsonRpcListener {
 
     # Attaches an agent's `a2a:Service`.
     #
-    # One agent per listener.
+    # One agent per listener: a second service must declare the same agent card
+    # and be attached at another path.
     #
     # + a2aService - The service to serve
-    # + name - Unset for a service declared without a path; `rpc` is also
-    #          accepted. Any other path is refused
-    # + return - An `a2a:Error` if the path is not one this listener serves,
-    #            the service has no agent card or two, defines an incomplete
-    #            group of operations, defines `getExtendedAgentCard` without
-    #            `auth`, or attachment fails
+    # + name - The path the service is declared at: unset for the default
+    #          (`/rpc`), `[]` or `/` for the root, or any other path
+    # + return - An `a2a:Error` if another service is already attached at the
+    #            path, the service has no agent card or two, its card or
+    #            listener settings differ from a service already on the same
+    #            `http:Listener`, it defines an incomplete group of operations,
+    #            defines the extended card without `auth`, or attachment fails
     public isolated function attach(Service a2aService, string[]|string? name = ()) returns Error? =>
         self.transport.attach(a2aService, name);
 

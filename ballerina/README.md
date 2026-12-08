@@ -83,7 +83,7 @@ a2a:Message msg = {
     messageId: "msg-2",
     role: a2a:ROLE_USER,
     parts: [
-        {text: "Summarise this report."},
+        {text: "Summarize this report."},
         {raw: check io:fileReadBytes("report.pdf"), mediaType: "application/pdf"}
     ]
 };
@@ -251,7 +251,7 @@ if result is a2a:AuthenticationError {
 }
 ```
 
-An `AuthenticationError` carries the response's `WWW-Authenticate` challenges in `result.detail()?.data`, as `{"wwwAuthenticate": ["Bearer", ...]}`, which say which scheme the agent wants. Both types are recognised whether the agent answers with an A2A error body or, as a gateway or proxy does, with only the status. The same two types are what fails an `sendStreamingMessage` or `subscribeToTask` that is rejected before any event, and a card that itself sits behind authentication (`resolveAgentCard`).
+An `AuthenticationError` carries the response's `WWW-Authenticate` challenges in `result.detail()?.data`, as `{"wwwAuthenticate": ["Bearer", ...]}`, which say which scheme the agent wants. Both types are recognized whether the agent answers with an A2A error body or, as a gateway or proxy does, with only the status. The same two types are what fails a `sendStreamingMessage` or `subscribeToTask` that is rejected before any event, and a card that itself sits behind authentication (`resolveAgentCard`).
 
 The specification describes these two conditions without naming an error type, so these two names are this package's own.
 
@@ -412,7 +412,7 @@ The agent card comes from `@a2a:ServiceConfig {agentCard: ...}`, whose values mu
 
 `service on new a2a:RestListener(9090)` creates the listener, and the Ballerina runtime attaches the service and starts it, so no `main` is needed. To give the listener options (`auth`, TLS, `publicUrl`) or share it between services, declare it at module level, `listener a2a:RestListener agent = new (9090, auth = [...]);`, and write `service on agent`. A listener declared inside `main` does not keep the program alive. A `service class` also works: attach it with `check agent.attach(new WeatherService())` and start the listener with `check agent.'start()` from `main`.
 
-Declaring the service on two listeners, `isolated service on publicListener, internalListener { ... }`, serves the same tasks over both, because the service holds the one handler. A listener serves one agent: a second service on the same listener is an error. The listener adds authentication, the well-known discovery endpoint, and version and capability gating around your service. Errors are serialized exactly as the client half of this module decodes them. HTTP+JSON and JSON-RPC at protocol version 1.0 are served in this release.
+Declaring the service on two listeners, `isolated service on publicListener, internalListener { ... }`, serves the same tasks over both, because the service holds the one handler. A listener serves one agent: a second service on it must declare the same card and use another path, or attaching it is an error. The listener adds authentication, the well-known discovery endpoint, and version and capability gating around your service. Errors are serialized exactly as the client half of this module decodes them. HTTP+JSON and JSON-RPC at protocol version 1.0 are served in this release.
 
 ### JSON-RPC
 
@@ -503,11 +503,11 @@ check updater.complete();
 
 `requireInput` pauses the task at `TASK_STATE_INPUT_REQUIRED`; a later message continuing the same task (see [section 7.2](#72-live-streaming-and-continuing-a-task)) runs `execute` again. Every call is persisted through the attached `a2a:TaskStore`. `requireAuth` is the same shape as `requireInput`, for a task that needs the caller to authorize.
 
-`execute` runs detached from the request that started it, so a slow or long-running agent never blocks a separate `subscribeToTask` call from attaching to the same task's events as they happen. A panic in `execute` is caught and transitions the task to `TASK_STATE_FAILED` with the panic's message, the same as returning an `a2a:Error` does -- neither crashes the server or strands the task at whatever state it was left in.
+`execute` runs detached from the request that started it, so a slow or long-running agent never blocks a separate `subscribeToTask` call from attaching to the same task's events as they happen. A panic in `execute` is caught and transitions the task to `TASK_STATE_FAILED` with the panic's message, the same as returning an `a2a:Error` does — neither crashes the server or strands the task at whatever state it was left in.
 
 ### 7.2 Live streaming and continuing a task
 
-`sendStreamingMessage` and `subscribeToTask` both return a live stream: events arrive as `execute` produces them, not replayed after the fact. Two callers following the same task -- a `sendStreamingMessage` caller and a later `subscribeToTask` caller, or several `subscribeToTask` callers -- each see every event from the point they attached, in the same order; closing one stream does not affect another (specification section 3.5.2). `subscribeToTask` on a task already in a terminal state is `UnsupportedOperationError`, not a snapshot -- there is nothing further it could ever stream (specification section 3.1.6).
+`sendStreamingMessage` and `subscribeToTask` both return a live stream: events arrive as `execute` produces them, not replayed after the fact. Two callers following the same task — a `sendStreamingMessage` caller and a later `subscribeToTask` caller, or several `subscribeToTask` callers — each see every event from the point they attached, in the same order; closing one stream does not affect another (specification section 3.5.2). `subscribeToTask` on a task already in a terminal state is `UnsupportedOperationError`, not a snapshot — there is nothing further it could ever stream (specification section 3.1.6).
 
 A client continues an existing, non-terminal task by setting `message.taskId` on a later `sendMessage`/`sendStreamingMessage` call:
 
@@ -523,7 +523,7 @@ a2a:Task|a2a:Message reply = check agent->sendMessage({
 });
 ```
 
-`execute` runs again against the same task, with the continuing message appended to its `history`. An unrecognized `taskId` is `TaskNotFoundError` -- a client cannot name a new task into existence this way (specification section 3.4.2); a `contextId` that disagrees with the task's own is rejected; a task already terminal cannot be continued (`UnsupportedOperationError`), the same rejection a second concurrent message to a task still being driven gets. Any non-terminal state can be continued, not only `TASK_STATE_INPUT_REQUIRED`/`TASK_STATE_AUTH_REQUIRED`.
+`execute` runs again against the same task, with the continuing message appended to its `history`. An unrecognized `taskId` is `TaskNotFoundError` — a client cannot name a new task into existence this way (specification section 3.4.2); a `contextId` that disagrees with the task's own is rejected; a task already terminal cannot be continued (`UnsupportedOperationError`), the same rejection a second concurrent message to a task still being driven gets. Any non-terminal state can be continued, not only `TASK_STATE_INPUT_REQUIRED`/`TASK_STATE_AUTH_REQUIRED`.
 
 `sendMessage`'s default behavior is unchanged: it blocks until the task reaches a terminal or interrupted state, or `execute` replies with a direct `a2a:Message`. Set `configuration.returnImmediately: true` to instead get the task back as soon as it exists, without waiting:
 
@@ -536,11 +536,11 @@ a2a:Task submitted = <a2a:Task>check agent->sendMessage({
 
 `execute` keeps running detached either way. There is no backpressure here of the kind a blocking `sendMessage` gives, where every concurrent task holds a worker for its full duration, so a deployment expecting many concurrent long-running tasks under `returnImmediately: true` should plan capacity accordingly. `returnImmediately` has no effect on `sendStreamingMessage`, which already runs detached and streams live regardless (specification's own text); if `execute` replies with a direct `a2a:Message` under `returnImmediately: true`, the caller already holds the task's id from the immediate-return snapshot, so the task completes with that `a2a:Message` as its final `status.message` instead of the task disappearing as if it never existed.
 
-`streamIdleTimeout` on `a2a:ListenerConfiguration` (either listener, default 300 seconds) bounds how long a live stream may sit with no event before the server ends it -- the backstop for a client that disconnects without the transport surfacing it as a clean close.
+`streamIdleTimeout` on `a2a:ListenerConfiguration` (either listener, default 300 seconds) bounds how long a live stream may sit with no event before the server ends it — the backstop for a client that disconnects without the transport surfacing it as a clean close.
 
 A live stream ends when its task reaches a terminal state or pauses on `TASK_STATE_INPUT_REQUIRED` (specification section 11.7): the client's reply is a new message, and it gets a new stream. A task paused on `TASK_STATE_AUTH_REQUIRED` keeps its stream open, as section 7.6.1 asks, so the client sees the task resume once it has authorized out of band.
 
-`keepAliveInterval` (default 15 seconds, `0` to disable) makes the server send an SSE comment frame (`: keep-alive`) whenever a stream has had nothing to deliver for that long. A long-running agent can easily be quiet for longer than an HTTP idle timeout -- Ballerina's defaults are 60 seconds for a listener and 30 for a client -- and without keep-alives its stream is cut mid-task even though the task carries on. Keep the interval below the smallest idle timeout in play. The client skips the frames, and they do not count as activity: `streamIdleTimeout` still ends a stream nothing is being produced on.
+`keepAliveInterval` (default 15 seconds, `0` to disable) makes the server send an SSE comment frame (`: keep-alive`) whenever a stream has had nothing to deliver for that long. A long-running agent can easily be quiet for longer than an HTTP idle timeout — Ballerina's defaults are 60 seconds for a listener and 30 for a client — and without keep-alives its stream is cut mid-task even though the task carries on. Keep the interval below the smallest idle timeout in play. The client skips the frames, and they do not count as activity: `streamIdleTimeout` still ends a stream nothing is being produced on.
 
 Given a port, either listener's configuration (`a2a:ListenerConfiguration`) also carries every `http:ListenerConfiguration` field (`timeout`, `secureSocket`, `host`, ...) and applies them to the HTTP listener it creates. Given an already-built `http:Listener` instead, configure that listener when you build it; those fields have nothing to apply to and are ignored.
 
