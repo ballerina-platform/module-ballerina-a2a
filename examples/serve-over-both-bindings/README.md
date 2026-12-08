@@ -4,7 +4,9 @@
 
 This example serves one agent over both A2A bindings at once: an
 `a2a:JsonRpcListener` (JSON-RPC, at `/rpc`) and an `a2a:RestListener`
-(HTTP+JSON, at `/rest`), both built on one `http:Listener`. The two services
+(HTTP+JSON, at `/rest`), both built on one `http:Listener`. Each service
+declares its path, since a service declared without one is served at `/`, and
+two at `/` on one `http:Listener` would clash. The two services
 declare the same agent card and hand every operation to one
 `a2a:DefaultHandler`, so the agent publishes a single card listing both
 interfaces, and a task created over one binding is found over the other.
@@ -74,8 +76,8 @@ too, over HTTP+JSON.
   `listener a2a:RestListener restListener = new (shared);`. Options such as
   `auth` and `publicUrl` must agree between the two, since they publish one
   card; set them on the first and the second takes them.
-- **The services**: `isolated service on rpcListener` with `remote`
-  functions, and `isolated service on restListener` with `resource`
+- **The services**: `isolated service /rpc on rpcListener` with `remote`
+  functions, and `isolated service /rest on restListener` with `resource`
   functions, each annotated with `@a2a:ServiceConfig {agentCard: weatherCard}`.
 - **The handler**: `final a2a:DefaultHandler handler`, built from the
   executor and used by both services.

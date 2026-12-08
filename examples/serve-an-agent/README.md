@@ -4,7 +4,7 @@
 
 This example demonstrates how to use the Ballerina A2A module to serve an
 agent over A2A. The agent is a service attached to an
-`a2a:RestListener`, which serves it at `/rest`. It carries the agent card, defines the A2A operations,
+`a2a:RestListener`, which serves it at `/`, since it is declared without a path. It carries the agent card, defines the A2A operations,
 and hands each one to an `a2a:DefaultHandler`, which runs the task around
 the agent's `a2a:AgentExecutor`.
 
@@ -63,7 +63,7 @@ Result: Sunny, 22°C
 Or with `curl` directly, bypassing the client module entirely:
 
 ```sh
-curl -s http://localhost:9090/rest/message:send \
+curl -s http://localhost:9090/message:send \
   -H 'Content-Type: application/json' -H 'A2A-Version: 1.0' \
   -d '{"message": {"messageId": "m1", "role": "ROLE_USER", "parts": [{"text": "what is the forecast?"}]}}'
 ```
@@ -73,7 +73,7 @@ curl -s http://localhost:9090/rest/message:send \
 - **The executor**: `isolated class WeatherExecutor` implements
   `a2a:AgentExecutor`. Its `execute` method is the agent's business logic.
 - **The service**: `isolated service on new a2a:RestListener(listenerPort)`.
-  The listener names the binding: `a2a:RestListener` serves HTTP+JSON under `/rest`. The `new` creates the
+  A service declared without a path is served at `/`, as on an `http:Listener`. The `new` creates the
   listener, which owns the wire -- the port and, when configured, TLS,
   authentication, and the address the card advertises -- and holds no agent.
   The Ballerina runtime attaches the service to it and starts it, so there
