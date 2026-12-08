@@ -47,6 +47,8 @@ isolated class CardRegistry {
             (http:ListenerAuthConfig[] & readonly)? auth, string? publicUrl, boolean validateInputModes)
             returns Error? {
         json servedWithoutInterfaces = withoutInterfaces(served).toJson();
+        // The tenant the service declared on this binding's interface, if any, stays on the interface.
+        string tenant = declaredTenant(served, protocolBinding) ?: "";
         lock {
             AgentCard? existing = self.card;
             if existing is AgentCard {
@@ -79,7 +81,7 @@ isolated class CardRegistry {
             self.auth = auth;
             self.publicUrl = publicUrl;
             self.validateInputModes = validateInputModes;
-            self.bindings.push([protocolBinding, mountPath]);
+            self.bindings.push([protocolBinding, mountPath, tenant]);
         }
     }
 
@@ -114,17 +116,62 @@ isolated class CardRegistry {
             if card is () {
                 return;
             }
-            string baseUrl = interfaceUrlFor(self.publicUrl, interfaceScheme, host);
             AgentCard copy = {...card.clone()};
-            AgentInterface[] interfaces = [];
-            foreach string[] binding in self.bindings {
-                interfaces.push({url: interfaceUrlAt(baseUrl, binding[1]), protocolBinding: binding[0],
-                    protocolVersion: A2A_PROTOCOL_VERSION});
-            }
-            copy.supportedInterfaces = interfaces;
+            copy.supportedInterfaces = interfacesAt(self.bindings.clone(), self.publicUrl, interfaceScheme, host);
             return copy.clone();
         }
     }
+
+    # + interfaceScheme - The scheme the listener serves
+    # + host - The `Host` the request named, used when no public URL is set
+    # + return - One interface per attached binding, in the order they were attached
+    isolated function interfaces(string interfaceScheme, string host) returns AgentInterface[] {
+        lock {
+            return interfacesAt(self.bindings.clone(), self.publicUrl, interfaceScheme, host);
+        }
+    }
+}
+
+# The interfaces of the bindings attached on one `http:Listener`.
+#
+# + bindings - Each binding's `[protocolBinding, mountPath, tenant]`, the tenant empty when none was declared
+# + publicUrl - The listeners' public URL, if set
+# + interfaceScheme - The scheme the listener serves
+# + host - The `Host` the request named, used when no public URL is set
+# + return - One interface per binding, in the order they were attached
+isolated function interfacesAt(string[][] bindings, string? publicUrl, string interfaceScheme, string host)
+        returns AgentInterface[] {
+    string baseUrl = interfaceUrlFor(publicUrl, interfaceScheme, host);
+    AgentInterface[] interfaces = [];
+    foreach string[] binding in bindings {
+        AgentInterface iface = {url: interfaceUrlAt(baseUrl, binding[1]), protocolBinding: binding[0],
+            protocolVersion: A2A_PROTOCOL_VERSION};
+        if binding[2] != "" {
+            iface.tenant = binding[2];
+        }
+        interfaces.push(iface);
+    }
+    return interfaces;
+}
+
+# Every interface published on an `http:Listener`, as its card lists them.
+#
+# + httpListener - The listener the card is served on
+# + interfaceScheme - The scheme the listener serves
+# + host - The `Host` the request named, used when no public URL is set
+# + return - The interfaces, or `()` when no A2A listener has attached on it
+isolated function sharedInterfaces(http:Listener httpListener, string interfaceScheme, string host)
+        returns AgentInterface[]? {
+    CardRegistry? found = ();
+    lock {
+        foreach [http:Listener, CardRegistry, CardService] [existingListener, registry, _] in sharedCardStates {
+            if existingListener === httpListener {
+                found = registry;
+                break;
+            }
+        }
+    }
+    return found is CardRegistry ? found.interfaces(interfaceScheme, host) : ();
 }
 
 # A card with its interface list emptied, for comparing two services' cards
@@ -144,59 +191,62 @@ isolated function withoutInterfaces(AgentCard card) returns AgentCard {
 // interface, and the last one to detach releases them.
 isolated [http:Listener, CardRegistry, CardService][] sharedCardStates = [];
 
-# The `auth`, `publicUrl` and authenticator of the first A2A listener built on an `http:Listener`. A listener built later
-# on the same `http:Listener` that sets neither `auth` nor `publicUrl` takes them, since the listeners publish one card
-# and must agree on both, and one with the same `auth` shares the authenticator, so an identity provider is asked once
-# and not once per binding. Only a
-# listener built on an `http:Listener` of the application's own is recorded: one that makes its own has nobody to share
-# it with.
+# The `auth`, `publicUrl` and authenticator of the first A2A listener that attached a service on an `http:Listener`. A
+# listener on the same `http:Listener` that sets neither `auth` nor `publicUrl` takes them when it attaches, since the
+# listeners publish one card and must agree on both, and one with the same `auth` shares the authenticator, so an
+# identity provider is asked once and not once per binding. A listener that was only built, and never attached, passes
+# nothing on. Only a listener built on an `http:Listener` of the application's own is recorded: one that makes its own
+# has nobody to share it with.
 isolated [http:Listener, ReadonlyAuth, string?, ListenerAuthenticator?][] sharedListenerSettings = [];
 
 # A listener's `auth`, frozen.
 type ReadonlyAuth (http:ListenerAuthConfig[] & readonly)?;
 
-# What a listener built on `listenTo` is configured with once the settings it leaves unset are taken from the listener
-# before it.
+# What a listener on `httpListener` serves a service with, once the settings it leaves unset are taken from the listener
+# that attached on it before.
 #
-# Only the listener built later inherits. One built first without `auth`, followed by one with it, is still refused when
-# the second attaches: a service must not end up without the authentication its card was said to have.
+# Only the listener that attaches later inherits. One attached first without `auth`, followed by one with it, is still
+# refused when the second attaches: a service must not end up without the authentication its card was said to have.
 #
-# + listenTo - What the listener is built on
+# + httpListener - What the listener is built on
 # + auth - The `auth` the listener was given, if any
-# + publicUrl - The `publicUrl` the listener was given, if any
-# + return - The `auth` and the `publicUrl` the listener is built with, and the earlier listener's authenticator when its
-#            `auth` is the one the listener is built with
-isolated function inheritedSettings(int|http:Listener listenTo, http:ListenerAuthConfig[]? auth, string? publicUrl)
-        returns [http:ListenerAuthConfig[]?, string?, ListenerAuthenticator?] {
-    if listenTo is http:Listener {
-        ReadonlyAuth earlierAuth = ();
-        string? earlierPublicUrl = ();
-        ListenerAuthenticator? earlierAuthenticator = ();
-        lock {
-            foreach [http:Listener, ReadonlyAuth, string?, ListenerAuthenticator?] [existing, existingAuth,
-                    existingPublicUrl, existingAuthenticator] in sharedListenerSettings {
-                if existing === listenTo {
-                    earlierAuth = existingAuth;
-                    earlierPublicUrl = existingPublicUrl;
-                    earlierAuthenticator = existingAuthenticator;
-                    break;
-                }
+# + publicUrl - The `publicUrl` the listener was given, already normalised, if any
+# + authenticator - The authenticator built from `auth`, if any
+# + return - The `auth`, the `publicUrl` and the authenticator to serve with
+isolated function inheritedSettings(http:Listener httpListener, ReadonlyAuth auth, string? publicUrl,
+        ListenerAuthenticator? authenticator) returns [ReadonlyAuth, string?, ListenerAuthenticator?] {
+    ReadonlyAuth earlierAuth = ();
+    string? earlierPublicUrl = ();
+    ListenerAuthenticator? earlierAuthenticator = ();
+    boolean found = false;
+    lock {
+        foreach [http:Listener, ReadonlyAuth, string?, ListenerAuthenticator?] [existing, existingAuth,
+                existingPublicUrl, existingAuthenticator] in sharedListenerSettings {
+            if existing === httpListener {
+                earlierAuth = existingAuth;
+                earlierPublicUrl = existingPublicUrl;
+                earlierAuthenticator = existingAuthenticator;
+                found = true;
+                break;
             }
         }
-        http:ListenerAuthConfig[]? effectiveAuth = auth ?: earlierAuth;
-        // The authenticator belongs to the `auth` it was built from, so it is shared only when that is the `auth` in use.
-        ListenerAuthenticator? shared = effectiveAuth == earlierAuth ? earlierAuthenticator : ();
-        return [effectiveAuth, publicUrl ?: earlierPublicUrl, shared];
     }
-    return [auth, publicUrl, ()];
+    if !found {
+        return [auth, publicUrl, authenticator];
+    }
+    ReadonlyAuth effectiveAuth = auth ?: earlierAuth;
+    // The authenticator belongs to the `auth` it was built from, so it is shared only when that is the `auth` in use.
+    ListenerAuthenticator? effectiveAuthenticator = auth is () || (auth == earlierAuth && earlierAuthenticator !is ())
+        ? earlierAuthenticator : authenticator;
+    return [effectiveAuth, publicUrl ?: earlierPublicUrl, effectiveAuthenticator];
 }
 
-# Records the settings of a listener built on an `http:Listener`, unless an earlier one already did.
+# Records the settings a listener attached a service with on an `http:Listener`, unless an earlier one already did.
 #
 # + httpListener - The listener the A2A listener was built on
-# + auth - The `auth` the listener was built with
-# + publicUrl - The normalised `publicUrl` the listener was built with
-# + authenticator - The authenticator built from `auth`, if any
+# + auth - The `auth` the service was attached with
+# + publicUrl - The normalised `publicUrl` the service was attached with
+# + authenticator - The authenticator for that `auth`, if any
 isolated function rememberSharedSettings(http:Listener httpListener, (http:ListenerAuthConfig[] & readonly)? auth,
         string? publicUrl, ListenerAuthenticator? authenticator) {
     lock {

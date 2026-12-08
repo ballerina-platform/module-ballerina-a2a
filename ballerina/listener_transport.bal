@@ -54,6 +54,8 @@ isolated class ListenerTransport {
     private final string defaultMountPath;
     private final boolean byMethodName;
     private final DispatcherFactory newDispatcher;
+    // Whether the `http:Listener` is the application's own, which other A2A listeners may be built on too
+    private final boolean sharesHttpListener;
     // One lock covers a service going on and off the listener, from the first step to the last, so a detach cannot
     // finish between an attach's card entry and its mount and leave the path mounted with nothing to remove it.
     private AttachedService[] attached = [];
@@ -70,12 +72,11 @@ isolated class ListenerTransport {
             string protocolBinding, string defaultMountPath, boolean byMethodName, DispatcherFactory newDispatcher)
             returns Error? {
         check checkStreamTiming(configName, config.streamIdleTimeout, config.keepAliveInterval);
-        // A listener built on an `http:Listener` that an earlier A2A listener was built on takes that one's `auth`
-        // and `publicUrl` when it sets none, so only a real conflict is an error.
-        var inherited = inheritedSettings(listenTo, config.auth, config.publicUrl);
-        http:ListenerAuthConfig[]? auth = inherited[0];
-        string? publicUrl = inherited[1];
-        ListenerAuthenticator? earlierAuthenticator = inherited[2];
+        // Only this listener's own settings here. One built on an `http:Listener` that another A2A listener has
+        // attached a service on takes that one's `auth` and `publicUrl` when it sets none, at attach time
+        // (`inheritedSettings`), so a listener that is built and never attached passes nothing on.
+        http:ListenerAuthConfig[]? auth = config.auth;
+        string? publicUrl = config.publicUrl;
         if publicUrl is string {
             self.publicUrl = check normalisePublicUrl(configName, publicUrl);
         } else {
@@ -91,13 +92,7 @@ isolated class ListenerTransport {
                 return error InternalError(msg, message = msg);
             }
             self.authConfig = auth.cloneReadOnly();
-            // Two listeners on one `http:Listener` have the same `auth`, so they share one authenticator: a JWKS is
-            // fetched and cached once, and a token is introspected once, whichever binding it arrives on.
-            if earlierAuthenticator is ListenerAuthenticator {
-                self.authenticator = earlierAuthenticator;
-            } else {
-                self.authenticator = check new (configName, auth.cloneReadOnly());
-            }
+            self.authenticator = check new (configName, auth.cloneReadOnly());
         } else {
             self.authConfig = ();
             self.authenticator = ();
@@ -121,9 +116,7 @@ isolated class ListenerTransport {
         self.defaultMountPath = defaultMountPath;
         self.byMethodName = byMethodName;
         self.newDispatcher = newDispatcher;
-        if listenTo is http:Listener {
-            rememberSharedSettings(listenTo, self.authConfig, self.publicUrl, self.authenticator);
-        }
+        self.sharesHttpListener = listenTo is http:Listener;
     }
 
     # Attaches a service: derives its capabilities and card, enters it in the card the `http:Listener` publishes, and
@@ -147,23 +140,30 @@ isolated class ListenerTransport {
         }
         Capabilities capabilities = check capabilitiesOf(binding);
         AgentCard supplied = check agentCardOf(a2aService, binding);
+        // Two listeners on one `http:Listener` publish one card, so one that sets no `auth` or `publicUrl` takes the
+        // ones a listener attached there before it, and the same `auth` shares one authenticator: a JWKS is fetched
+        // and cached once, and a token is introspected once, whichever binding it arrives on.
+        [ReadonlyAuth, string?, ListenerAuthenticator?] [authConfig, publicUrl, authenticator] = self.sharesHttpListener
+            ? inheritedSettings(self.httpListener, self.authConfig, self.publicUrl, self.authenticator)
+            : [self.authConfig, self.publicUrl, self.authenticator];
         // Refused before anything is bound: [specification section 13.3](https://a2a-protocol.org/latest/specification/#133-extended-agent-card-access-control)
         // says `GetExtendedAgentCard` MUST require authentication, so a service that would serve it to anyone must
         // not start.
-        if capabilities.extendedAgentCard && self.authenticator is () {
+        if capabilities.extendedAgentCard && authenticator is () {
             string declaration = binding.declarationOf("handleGetExtendedAgentCard");
             string msg = string `a service that defines ${self.byMethodName ? declaration
                 : string `the ${declaration} resource`} requires ${self.configName}.auth: `
                 + "the extended agent card is for authenticated callers";
             return error InternalError(msg, message = msg);
         }
-        ServedCards cards = new (self.authConfig, capabilities, self.protocolBinding);
+        ServedCards cards = new (authConfig, capabilities, self.protocolBinding, self.httpListener,
+            self.interfaceScheme);
         AgentCard & readonly served = cards.publicCard(supplied).cloneReadOnly();
         lock {
-            http:Service dispatcherService = self.newDispatcher(served, binding, cards, self.authenticator,
-                    self.interfaceScheme, self.publicUrl, self.streamTiming, mountPath, self.validateInputModes);
+            http:Service dispatcherService = self.newDispatcher(served, binding, cards, authenticator,
+                    self.interfaceScheme, publicUrl, self.streamTiming, mountPath, self.validateInputModes);
             check addCardBinding(self.httpListener, self.interfaceScheme, served, self.protocolBinding, mountPath,
-                    self.authConfig, self.publicUrl, self.validateInputModes);
+                    authConfig, publicUrl, self.validateInputModes);
             error? result = attachAt(self.httpListener, dispatcherService, mountPath);
             if result is error {
                 // Undoes the card entry, so the card does not advertise an interface that serves nothing and the
@@ -172,6 +172,9 @@ isolated class ListenerTransport {
                 return wrapTransportError(result);
             }
             self.attached.push({agentService: a2aService, dispatcher: dispatcherService, mountPath});
+            if self.sharesHttpListener {
+                rememberSharedSettings(self.httpListener, authConfig, publicUrl, authenticator);
+            }
         }
         log:printInfo("A2A service attached", path = "/" + mountPath, operations = binding.defined.toString());
     }
@@ -183,16 +186,12 @@ isolated class ListenerTransport {
     # + return - An `a2a:Error` if the dispatcher cannot be unmounted
     isolated function detach(Service a2aService) returns Error? {
         lock {
-            foreach int i in 0 ..< self.attached.length() {
-                if self.attached[i].agentService === a2aService {
-                    AttachedService entry = self.attached.remove(i);
-                    removeCardBinding(self.httpListener, entry.mountPath);
-                    error? result = self.httpListener.detach(entry.dispatcher);
-                    if result is error {
-                        return wrapTransportError(result);
-                    }
-                    break;
-                }
+            AttachedService?|error entry = takeAttached(self.attached, a2aService, self.httpListener);
+            if entry is error {
+                return wrapTransportError(entry);
+            }
+            if entry is AttachedService {
+                removeCardBinding(self.httpListener, entry.mountPath);
             }
         }
     }
@@ -218,6 +217,33 @@ isolated class ListenerTransport {
         }
     }
 }
+
+# Unmounts an attached service's dispatcher, and only then takes the service off
+# the list. A dispatcher that cannot be unmounted is still serving, so the
+# service stays listed (and on the card), and the detach can be tried again.
+#
+# + attached - The services attached to a listener
+# + a2aService - The service to take off
+# + httpListener - The HTTP listener the dispatchers are mounted on
+# + unmount - Unmounts a dispatcher from the HTTP listener
+# + return - The entry taken off, `()` if the service is not attached, or the
+#            error the unmount gave
+isolated function takeAttached(AttachedService[] attached, Service a2aService, http:Listener httpListener,
+        Unmount unmount = unmountDispatcher) returns AttachedService?|error {
+    foreach int i in 0 ..< attached.length() {
+        if attached[i].agentService === a2aService {
+            check unmount(httpListener, attached[i].dispatcher);
+            return attached.remove(i);
+        }
+    }
+    return ();
+}
+
+# Takes a dispatcher off an HTTP listener.
+type Unmount isolated function (http:Listener httpListener, http:Service dispatcher) returns error?;
+
+isolated function unmountDispatcher(http:Listener httpListener, http:Service dispatcher) returns error? =>
+    httpListener.detach(dispatcher);
 
 # Checks a configured public URL and puts it in the form the card serves.
 #

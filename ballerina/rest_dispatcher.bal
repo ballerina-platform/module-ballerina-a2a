@@ -238,6 +238,24 @@ isolated service class RestDispatcherService {
         return context;
     }
 
+    # The extended card to serve: every interface the public card lists, or this
+    # binding's own when the request names no host and no public URL is set.
+    #
+    # + supplied - The extended card the service returned
+    # + req - The request it is served in response to
+    # + return - The card
+    private isolated function extendedCardFor(AgentCard supplied, http:Request req) returns AgentCard {
+        AgentCard card = self.cards.extendedCard(supplied);
+        string|http:HeaderNotFoundError host = req.getHeader("Host");
+        if host is string || self.publicUrl is string {
+            AgentCard? everywhere = self.cards.withSharedInterfaces(card, host is string ? host : "");
+            if everywhere is AgentCard {
+                return everywhere;
+            }
+        }
+        return self.cardWithInterfaceUrl(card, req);
+    }
+
     # A card with its HTTP+JSON interface URL filled in: the configured
     # public URL if there is one, otherwise the scheme this listener serves
     # and the request's Host header.
@@ -332,8 +350,7 @@ isolated service class RestDispatcherService {
             }
             GET_EXTENDED_AGENT_CARD => {
                 AgentCard supplied = check self.binding.getExtendedAgentCard(context, {tenant: context?.tenant});
-                return cardHttpResponse(self.cardWithInterfaceUrl(self.cards.extendedCard(supplied), req),
-                        authenticated = true);
+                return cardHttpResponse(self.extendedCardFor(supplied, req), authenticated = true);
             }
             LIST_TASKS => {
                 ListTasksRequest filter = check queryToListFilter(req);
@@ -505,7 +522,7 @@ isolated service class RestDispatcherService {
             request.pageSize = pageSize;
         }
         string? pageToken = req.getQueryParamValue("pageToken");
-        if pageToken is string {
+        if pageToken is string && pageToken != "" {
             request.pageToken = pageToken;
         }
         return jsonResponse((check self.binding.listTaskPushNotificationConfigs(context, request)).toJson());
@@ -784,6 +801,9 @@ isolated function majorMinor(string version) returns string {
 
 # Builds a ListTasksRequest from the query string of a GET /tasks request.
 #
+# An empty value (`?contextId=`) is no filter: the fields are proto3 strings,
+# whose empty value is their default, the same as leaving them out.
+#
 # Every value present is validated at the wire level here -- an
 # unrecognized `status`, or a `pageSize`/`historyLength` that doesn't parse
 # as an integer, is refused with `InvalidParams` (400) rather than silently
@@ -802,11 +822,11 @@ isolated function majorMinor(string version) returns string {
 isolated function queryToListFilter(http:Request req) returns ListTasksRequest|Error {
     ListTasksRequest filter = {};
     string? contextId = req.getQueryParamValue("contextId");
-    if contextId is string {
+    if contextId is string && contextId != "" {
         filter.contextId = contextId;
     }
     string? status = req.getQueryParamValue("status");
-    if status is string {
+    if status is string && status != "" {
         TaskState|error state = status.ensureType();
         if state is error {
             return invalidParams(string `status "${status}" is not a valid task state`, "status");
@@ -818,7 +838,7 @@ isolated function queryToListFilter(http:Request req) returns ListTasksRequest|E
         filter.pageSize = pageSize;
     }
     string? pageToken = req.getQueryParamValue("pageToken");
-    if pageToken is string {
+    if pageToken is string && pageToken != "" {
         filter.pageToken = pageToken;
     }
     int? historyLength = check queryInt(req, "historyLength");
@@ -826,7 +846,7 @@ isolated function queryToListFilter(http:Request req) returns ListTasksRequest|E
         filter.historyLength = historyLength;
     }
     string? after = req.getQueryParamValue("statusTimestampAfter");
-    if after is string {
+    if after is string && after != "" {
         filter.statusTimestampAfter = after;
     }
     string? includeArtifacts = req.getQueryParamValue("includeArtifacts");

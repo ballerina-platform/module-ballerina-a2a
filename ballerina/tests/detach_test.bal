@@ -198,3 +198,29 @@ function testARetriedJsonRpcAttachMountsTheCardAfterTheCardServiceFailed() retur
     test:assertEquals(card.statusCode, 200, "the retried attach must mount the card");
     check shared.gracefulStop();
 }
+
+// A dispatcher that cannot be unmounted is still serving, so its service stays attached and listed, and the detach
+// can be tried again; only an unmount that worked takes it off.
+isolated service class NoopDispatcher {
+    *http:Service;
+
+    isolated resource function get .() returns string => "noop";
+}
+
+isolated function failingUnmount(http:Listener httpListener, http:Service dispatcher) returns error? =>
+    error("the dispatcher could not be unmounted");
+
+isolated function succeedingUnmount(http:Listener httpListener, http:Service dispatcher) returns error? => ();
+
+@test:Config {}
+function testADetachThatCannotUnmountKeepsTheServiceAttached() returns error? {
+    http:Listener httpListener = check new (19407);
+    Service a2aService = new RpcService(rpcHandler, rpcTestCard);
+    AttachedService[] attached = [{agentService: a2aService, dispatcher: new NoopDispatcher(), mountPath: "rpc"}];
+    AttachedService?|error failed = takeAttached(attached, a2aService, httpListener, failingUnmount);
+    test:assertTrue(failed is error);
+    test:assertEquals(attached.length(), 1, "a service whose dispatcher is still mounted must stay attached");
+    AttachedService?|error retried = takeAttached(attached, a2aService, httpListener, succeedingUnmount);
+    test:assertTrue(retried is AttachedService);
+    test:assertEquals(attached.length(), 0);
+}

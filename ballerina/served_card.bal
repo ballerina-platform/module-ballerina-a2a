@@ -126,15 +126,43 @@ isolated class ServedCards {
     private final (http:ListenerAuthConfig[] & readonly)? auth;
     private final Capabilities & readonly capabilities;
     private final string protocolBinding;
+    private final http:Listener? httpListener;
+    private final string interfaceScheme;
 
     # + auth - The listener's `auth`, from which security schemes are derived
     # + capabilities - What the service's operations imply
     # + protocolBinding - The binding the serving listener speaks
+    # + httpListener - The `http:Listener` the card is published on, whose
+    #                  interfaces the extended card lists too
+    # + interfaceScheme - The scheme that listener serves
     isolated function init((http:ListenerAuthConfig[] & readonly)? auth, Capabilities capabilities,
-            string protocolBinding) {
+            string protocolBinding, http:Listener? httpListener = (), string interfaceScheme = "http") {
         self.auth = auth;
         self.capabilities = capabilities.cloneReadOnly();
         self.protocolBinding = protocolBinding;
+        self.httpListener = httpListener;
+        self.interfaceScheme = interfaceScheme;
+    }
+
+    # The extended card with every interface the public card lists, so a caller
+    # who fetched it over one binding still learns of the others.
+    #
+    # + card - The extended card, as `extendedCard` derived it
+    # + host - The `Host` the request named, used when no public URL is set
+    # + return - The card with the listener's interfaces, or `()` when the
+    #            listener publishes none
+    isolated function withSharedInterfaces(AgentCard card, string host) returns AgentCard? {
+        http:Listener? httpListener = self.httpListener;
+        if httpListener is () {
+            return ();
+        }
+        AgentInterface[]? interfaces = sharedInterfaces(httpListener, self.interfaceScheme, host);
+        if interfaces is () || interfaces.length() == 0 {
+            return ();
+        }
+        AgentCard copy = {...card.clone()};
+        copy.supportedInterfaces = interfaces;
+        return copy;
     }
 
     # + supplied - The card the service declared
@@ -156,8 +184,9 @@ isolated class ServedCards {
 # supplied.
 #
 # The developer gives identity, skills, and I/O modes. This forces the
-# `supportedInterfaces` to a single HTTP+JSON v1.0 entry (the listener fills in
-# its URL, and adds one per attached binding) and sets the capability flags to
+# `supportedInterfaces` to a single v1.0 entry for the listener's binding,
+# keeping a `tenant` declared on it (the listener fills in its URL, and adds one
+# per attached binding) and sets the capability flags to
 # what the service's operations provide, so a card never claims something the
 # agent does not do, or does not accept.
 #
@@ -178,9 +207,13 @@ isolated function deriveServedCard(AgentCard supplied, boolean extendedCardConfi
     // A mutable top level even when `supplied` is readonly:
     // `clone()` alone returns an immutable value unchanged.
     AgentCard card = {...supplied.clone()};
-    card.supportedInterfaces = [
-        {url: "", protocolBinding, protocolVersion: A2A_PROTOCOL_VERSION}
-    ];
+    AgentInterface derived = {url: "", protocolBinding, protocolVersion: A2A_PROTOCOL_VERSION};
+    // A tenant the developer declared on this binding's interface is kept: it is the one requests may be routed under.
+    string? tenant = declaredTenant(supplied, protocolBinding);
+    if tenant is string && tenant != "" {
+        derived.tenant = tenant;
+    }
+    card.supportedInterfaces = [derived];
     card.capabilities = {
         streaming: streamingCapability,
         pushNotifications: pushNotificationsCapability,

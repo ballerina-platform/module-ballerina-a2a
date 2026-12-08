@@ -80,13 +80,19 @@ isolated function errorBindingFor(Error err) returns ErrorBinding {
     if err is VersionNotSupportedError {
         return {status: http:STATUS_BAD_REQUEST, reason: "VERSION_NOT_SUPPORTED"};
     }
-    // Not among the nine of section 5.4, but section 5.x gives 401 and 403 as the
-    // binding-specific forms of an authentication and an authorization error.
-    if err is AuthenticationError {
-        return {status: http:STATUS_UNAUTHORIZED, reason: "UNAUTHENTICATED"};
-    }
-    if err is AuthorizationError {
-        return {status: http:STATUS_FORBIDDEN, reason: "PERMISSION_DENIED"};
+    // Not among the nine of section 5.4, but section 7.4 has a server answer a
+    // caller's missing credential with 401 and a refused one with 403: what an
+    // agent's own code, such as a `TaskOwnerResolver`, returns about its caller.
+    // An `a2a:Client` gives these types too, with the status it got as `code`:
+    // that is a call the agent made being refused, the agent's failure and not
+    // this caller's, so it is a 500, or the caller would retry with credentials
+    // that are not the problem.
+    if err is AuthenticationError || err is AuthorizationError {
+        if err.detail()?.code is int {
+            return {status: http:STATUS_INTERNAL_SERVER_ERROR, reason: "INTERNAL_ERROR"};
+        }
+        return err is AuthenticationError ? {status: http:STATUS_UNAUTHORIZED, reason: "UNAUTHENTICATED"}
+            : {status: http:STATUS_FORBIDDEN, reason: "PERMISSION_DENIED"};
     }
     // InternalError is also how this library carries the standard JSON-RPC
     // "the request itself was bad" codes (see `invalidRequest`, `invalidParams`,

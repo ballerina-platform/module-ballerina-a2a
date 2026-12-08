@@ -100,3 +100,23 @@ function testTwoListenersMustSetTheSameValidateInputModes() returns error? {
     check firstStrict.attach(new FullService(handler, rpcTestCard));
     check secondStrict.attach(new RpcService(handler, rpcTestCard));
 }
+
+// Settings pass on only from a listener that attached a service: one that was only built publishes nothing, so its
+// `auth` and `publicUrl` must not reach the card or the requests of the next one.
+@test:Config {}
+function testAListenerThatNeverAttachedPassesNothingOn() returns error? {
+    http:Listener shared = check new (19406);
+    JsonRpcListener|Error neverAttached = new (shared, publicUrl = "https://never-attached.example",
+            auth = [{jwtValidatorConfig: authTestJwtValidator}]);
+    test:assertTrue(neverAttached is JsonRpcListener);
+    RestListener rest = check new (shared);
+    check rest.attach(new FullService(new DefaultHandler(new CountingAgent()), rpcTestCard));
+    check rest.'start();
+    map<string> urls = check interfaceUrls(check fetchCard(19406));
+    test:assertEquals(urls["HTTP+JSON"], "http://localhost:19406/rest");
+    http:Client c = check new ("http://localhost:19406");
+    http:Response sent = check c->post("/rest/message:send", rpcSendParams("never-attached"), {"A2A-Version": "1.0"});
+    test:assertEquals(sent.statusCode, 200, "the never-attached listener's auth must not apply");
+    check rest.immediateStop();
+}
+
