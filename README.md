@@ -11,7 +11,7 @@
 
 This module provides a Ballerina client and server for the [Agent2Agent (A2A) protocol](https://a2a-protocol.org/latest/specification/) v1.0, an open protocol for communication between independent AI agents.
 
-A2A lets an agent discover what another agent can do, delegate work to it, and follow that work as it progresses. An agent publishes an Agent Card describing its skills, transports, and authentication requirements; a client reads that card and talks to the agent over the transport it declares. This module implements both sides of that exchange over the HTTP+JSON binding: a client that calls an agent, and a listener that serves one.
+A2A lets an agent discover what another agent can do, delegate work to it, and follow that work as it progresses. An agent publishes an Agent Card describing its skills, transports, and authentication requirements; a client reads that card and talks to the agent over the transport it declares. This module implements both sides of that exchange over the HTTP+JSON and JSON-RPC bindings: a client that calls an agent, and listeners that serve one.
 
 ## Issues and projects
 

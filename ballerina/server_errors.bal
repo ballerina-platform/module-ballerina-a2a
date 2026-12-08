@@ -80,13 +80,19 @@ isolated function errorBindingFor(Error err) returns ErrorBinding {
     if err is VersionNotSupportedError {
         return {status: http:STATUS_BAD_REQUEST, reason: "VERSION_NOT_SUPPORTED"};
     }
-    // Not among the nine of section 5.4, but section 5.x gives 401 and 403 as the
-    // binding-specific forms of an authentication and an authorization error.
-    if err is AuthenticationError {
-        return {status: http:STATUS_UNAUTHORIZED, reason: "UNAUTHENTICATED"};
-    }
-    if err is AuthorizationError {
-        return {status: http:STATUS_FORBIDDEN, reason: "PERMISSION_DENIED"};
+    // Not among the nine of section 5.4, but section 7.4 has a server answer a
+    // caller's missing credential with 401 and a refused one with 403: what an
+    // agent's own code, such as a `TaskOwnerResolver`, returns about its caller.
+    // An `a2a:Client` gives these types too, with the status it got as `code`:
+    // that is a call the agent made being refused, the agent's failure and not
+    // this caller's, so it is a 500, or the caller would retry with credentials
+    // that are not the problem.
+    if err is AuthenticationError || err is AuthorizationError {
+        if err.detail()?.code is int {
+            return {status: http:STATUS_INTERNAL_SERVER_ERROR, reason: "INTERNAL_ERROR"};
+        }
+        return err is AuthenticationError ? {status: http:STATUS_UNAUTHORIZED, reason: "UNAUTHENTICATED"}
+            : {status: http:STATUS_FORBIDDEN, reason: "PERMISSION_DENIED"};
     }
     // InternalError is also how this library carries the standard JSON-RPC
     // "the request itself was bad" codes (see `invalidRequest`, `invalidParams`,
@@ -174,6 +180,31 @@ isolated function toRestErrorResponse(Error err) returns http:Response {
     http:Response response = new;
     response.statusCode = errorBindingFor(err).status;
     response.setJsonPayload(restErrorBody(err), CONTENT_TYPE_A2A_JSON);
+    return response;
+}
+
+# The answer to an operation that refused its caller: an `a2a:AuthenticationError`
+# or `a2a:AuthorizationError` with no `code`, which the agent's own code returns
+# about the caller, such as a `TaskOwnerResolver` that cannot verify a token. It
+# is the same 401 or 403 over both bindings, with the listener's challenges on a
+# 401 when it has `auth`, as when the listener refuses the caller itself
+# (`toAuthErrorResponse`). One that carries a `code` came back from an
+# `a2a:Client` call the agent made, so it is not about this caller (see
+# `errorBindingFor`).
+#
+# + err - The error the operation returned
+# + authenticator - The listener's authenticator, for its challenges
+# + return - The 401 or 403, or `()` when the error is not about the caller
+isolated function callerRefusalResponse(Error err, ListenerAuthenticator? authenticator) returns http:Response? {
+    if (err !is AuthenticationError && err !is AuthorizationError) || err.detail()?.code !is () {
+        return ();
+    }
+    http:Response response = toRestErrorResponse(err);
+    if err is AuthenticationError && authenticator is ListenerAuthenticator {
+        foreach string challenge in authenticator.challengeHeaders() {
+            response.addHeader("WWW-Authenticate", challenge);
+        }
+    }
     return response;
 }
 

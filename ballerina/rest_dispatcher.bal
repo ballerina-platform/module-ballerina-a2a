@@ -39,7 +39,6 @@
 
 import ballerina/http;
 import ballerina/log;
-import ballerina/time;
 
 # The A2A protocol version this server implements.
 const A2A_PROTOCOL_VERSION = "1.0";
@@ -71,24 +70,16 @@ isolated service class RestDispatcherService {
     private final OperationBinding binding;
     private final ServedCards cards;
     private final ListenerAuthenticator? authenticator;
-    private final string interfaceScheme;
-    private final string? publicUrl;
     private final StreamTiming & readonly streamTiming;
-    // The path the service is mounted at, which the served interface URL ends in
-    private final string mountPath;
     private final boolean validateInputModes;
 
     isolated function init(AgentCard card, OperationBinding binding, ServedCards cards,
-            ListenerAuthenticator? authenticator, string interfaceScheme, string? publicUrl,
-            StreamTiming streamTiming, string mountPath, boolean validateInputModes) {
+            ListenerAuthenticator? authenticator, StreamTiming streamTiming, boolean validateInputModes) {
         self.card = card.cloneReadOnly();
         self.binding = binding;
         self.cards = cards;
         self.authenticator = authenticator;
-        self.interfaceScheme = interfaceScheme;
-        self.publicUrl = publicUrl;
         self.streamTiming = streamTiming.cloneReadOnly();
-        self.mountPath = mountPath;
         self.validateInputModes = validateInputModes;
     }
 
@@ -180,7 +171,7 @@ isolated service class RestDispatcherService {
         }
         http:Response|stream<http:SseEvent, error?>|Error result = self.run(operation, context, req, id, configId);
         if result is Error {
-            return toRestErrorResponse(result);
+            return callerRefusalResponse(result, self.authenticator) ?: toRestErrorResponse(result);
         }
         return result;
     }
@@ -224,7 +215,7 @@ isolated service class RestDispatcherService {
         // InvalidAgentResponseError, which is for an agent's own malformed
         // response and is a 500.
         if tenant is string {
-            string? declared = declaredTenant(self.card);
+            string? declared = declaredTenant(self.card, HTTP_JSON);
             if declared is () || declared != tenant {
                 return toRestErrorResponse(invalidParams(
                         string `request routed under tenant "${tenant}", which the agent does not serve`));
@@ -237,44 +228,6 @@ isolated service class RestDispatcherService {
         Context context = callerContextOf(req, caller, tenant);
         context.streamTiming = self.streamTiming;
         return context;
-    }
-
-    # A card with its HTTP+JSON interface URL filled in: the configured
-    # public URL if there is one, otherwise the scheme this listener serves
-    # and the request's Host header.
-    #
-    # Used for both the public discovery card and the extended card -- a
-    # client is meant to be able to reach either at the URL its own
-    # `supportedInterfaces` names, and specification 13.3 has clients
-    # replace their held card with the extended one, so it needs a real URL
-    # exactly as much as the public card does; before this was generalized,
-    # the extended card route never called this at all and served whatever
-    # placeholder URL the developer's own card literal happened to have.
-    #
-    # + card - The card to fill in, as held (readonly)
-    # + req - The request the card is being served in response to
-    # + return - A copy of `card` with a usable interface URL
-    private isolated function cardWithInterfaceUrl(AgentCard card, http:Request req) returns AgentCard {
-        string|http:HeaderNotFoundError host = req.getHeader("Host");
-        string? publicUrl = self.publicUrl;
-        if host !is string && publicUrl is () {
-            return card;
-        }
-        string url = interfaceUrlFor(publicUrl, self.interfaceScheme, host is string ? host : "") + "/" + self.mountPath;
-        // `card` is readonly, so round-trip through JSON for a fresh mutable
-        // copy, then fill the HTTP+JSON interface's URL. `deriveServedCard`
-        // put a single such entry there, on both the public and extended
-        // cards.
-        AgentCard|error served = card.toJson().cloneWithType(AgentCard);
-        if served is error {
-            return card;
-        }
-        foreach int i in 0 ..< served.supportedInterfaces.length() {
-            if served.supportedInterfaces[i].protocolBinding == HTTP_JSON {
-                served.supportedInterfaces[i].url = url;
-            }
-        }
-        return served;
     }
 
     # Rejects a request whose A2A-Version header names anything but 1.0, by
@@ -293,14 +246,7 @@ isolated service class RestDispatcherService {
     # + req - The HTTP request
     # + return - A VersionNotSupportedError when the version is unsupported
     private isolated function checkVersion(http:Request req) returns Error? {
-        string|http:HeaderNotFoundError header = req.getHeader("A2A-Version");
-        string version = header is string ? header : "0.3";
-        if majorMinor(version) != A2A_PROTOCOL_VERSION {
-            string msg = string `A2A protocol version ${version} is not supported; `
-                + string `this interface serves v1.0`;
-            return error VersionNotSupportedError(msg, message = msg);
-        }
-        return;
+        return checkVersionHeader(req);
     }
 
     # Rejects a request that omits a required extension.
@@ -317,28 +263,7 @@ isolated service class RestDispatcherService {
     # + return - An ExtensionSupportRequiredError naming the first
     #            undeclared required extension, or `()`
     private isolated function checkExtensions(http:Request req) returns Error? {
-        AgentExtension[] extensions = self.card.capabilities.extensions ?: [];
-        boolean anyRequired = extensions.some(ext => ext.required);
-        if !anyRequired {
-            return;
-        }
-
-        string|http:HeaderNotFoundError header = req.getHeader("A2A-Extensions");
-        string[] declared = [];
-        if header is string {
-            foreach string uri in re `,`.split(header) {
-                declared.push(uri.trim());
-            }
-        }
-
-        foreach AgentExtension ext in extensions {
-            string? uri = ext.uri;
-            if ext.required && uri is string && declared.indexOf(uri) is () {
-                string msg = string `extension ${uri} is required but was not declared `
-                    + "in the A2A-Extensions header";
-                return error ExtensionSupportRequiredError(msg, message = msg, code = -32008);
-            }
-        }
+        return checkRequiredExtensions(self.card, req);
     }
 
     # Runs one operation for an admitted request.
@@ -360,8 +285,7 @@ isolated service class RestDispatcherService {
             }
             GET_EXTENDED_AGENT_CARD => {
                 AgentCard supplied = check self.binding.getExtendedAgentCard(context, {tenant: context?.tenant});
-                return cardHttpResponse(self.cardWithInterfaceUrl(self.cards.extendedCard(supplied), req),
-                        authenticated = true);
+                return cardHttpResponse(self.cards.extendedCardFor(supplied, req), authenticated = true);
             }
             LIST_TASKS => {
                 ListTasksRequest filter = check queryToListFilter(req);
@@ -533,7 +457,7 @@ isolated service class RestDispatcherService {
             request.pageSize = pageSize;
         }
         string? pageToken = req.getQueryParamValue("pageToken");
-        if pageToken is string {
+        if pageToken is string && pageToken != "" {
             request.pageToken = pageToken;
         }
         return jsonResponse((check self.binding.listTaskPushNotificationConfigs(context, request)).toJson());
@@ -695,10 +619,11 @@ isolated function logAuthFailure(AuthFailure failure, string method, string path
 # Reads the tenant a card declares on its HTTP+JSON interface, or `()`.
 #
 # + card - The agent card
+# + protocolBinding - The binding whose interface is read
 # + return - The declared tenant, or `()` if the interface declares none
-isolated function declaredTenant(AgentCard card) returns string? {
+isolated function declaredTenant(AgentCard card, string protocolBinding) returns string? {
     foreach AgentInterface iface in card.supportedInterfaces {
-        if iface.protocolBinding == HTTP_JSON {
+        if iface.protocolBinding == protocolBinding {
             return iface?.tenant;
         }
     }
@@ -754,10 +679,20 @@ const int AGENT_CARD_CACHE_MAX_AGE_SECONDS = 300;
 # + return - The HTTP response carrying it
 isolated function cardHttpResponse(AgentCard card, boolean authenticated = false) returns http:Response {
     http:Response response = jsonResponse(encodeAgentCardForWire(card));
+    setCardCaching(response, card.version, authenticated);
+    return response;
+}
+
+# Sets the caching headers of a response that carries an Agent Card, whichever
+# binding serves it.
+#
+# + response - The response
+# + version - The card's `version`, which is its `ETag`
+# + authenticated - Whether this is the extended card, which is `private`
+isolated function setCardCaching(http:Response response, string version, boolean authenticated) {
     string scope = authenticated ? "private, " : "";
     response.setHeader("Cache-Control", string `${scope}max-age=${AGENT_CARD_CACHE_MAX_AGE_SECONDS}`);
-    response.setHeader("ETag", string `"${card.version}"`);
-    return response;
+    response.setHeader("ETag", string `"${version}"`);
 }
 
 # Reads an integer query parameter.
@@ -801,10 +736,15 @@ isolated function majorMinor(string version) returns string {
 
 # Builds a ListTasksRequest from the query string of a GET /tasks request.
 #
+# An empty value (`?contextId=`) is no filter: the fields are proto3 strings,
+# whose empty value is their default, the same as leaving them out.
+#
 # Every value present is validated at the wire level here -- an
 # unrecognized `status`, or a `pageSize`/`historyLength` that doesn't parse
 # as an integer, is refused with `InvalidParams` (400) rather than silently
-# dropped, per specification section 6.5's own validation example. Range
+# dropped, per specification section 6.5's own validation example. The checks
+# of a value that the request type cannot make (a timestamp) are shared with
+# the other bindings, in `validateListTasksRequest`. Range
 # checks that depend on interpreting an already-well-formed value against
 # domain rules -- `pageSize` outside 1..100 (section 3.1.4), and whether a
 # `pageToken` names a real cursor -- are the store's job instead
@@ -817,11 +757,11 @@ isolated function majorMinor(string version) returns string {
 isolated function queryToListFilter(http:Request req) returns ListTasksRequest|Error {
     ListTasksRequest filter = {};
     string? contextId = req.getQueryParamValue("contextId");
-    if contextId is string {
+    if contextId is string && contextId != "" {
         filter.contextId = contextId;
     }
     string? status = req.getQueryParamValue("status");
-    if status is string {
+    if status is string && status != "" {
         TaskState|error state = status.ensureType();
         if state is error {
             return invalidParams(string `status "${status}" is not a valid task state`, "status");
@@ -833,7 +773,7 @@ isolated function queryToListFilter(http:Request req) returns ListTasksRequest|E
         filter.pageSize = pageSize;
     }
     string? pageToken = req.getQueryParamValue("pageToken");
-    if pageToken is string {
+    if pageToken is string && pageToken != "" {
         filter.pageToken = pageToken;
     }
     int? historyLength = check queryInt(req, "historyLength");
@@ -841,12 +781,7 @@ isolated function queryToListFilter(http:Request req) returns ListTasksRequest|E
         filter.historyLength = historyLength;
     }
     string? after = req.getQueryParamValue("statusTimestampAfter");
-    if after is string {
-        time:Utc|error parsed = time:utcFromString(after);
-        if parsed is error {
-            return invalidParams(string `statusTimestampAfter "${after}" is not a valid RFC 3339 timestamp`,
-                "statusTimestampAfter");
-        }
+    if after is string && after != "" {
         filter.statusTimestampAfter = after;
     }
     string? includeArtifacts = req.getQueryParamValue("includeArtifacts");
@@ -856,12 +791,13 @@ isolated function queryToListFilter(http:Request req) returns ListTasksRequest|E
         }
         filter.includeArtifacts = includeArtifacts == "true";
     }
+    check validateListTasksRequest(filter);
     return filter;
 }
 
 # The URL the served card gives clients for this listener.
 #
-# + publicUrl - `RestListenerConfiguration.publicUrl`, already normalised, if set
+# + publicUrl - `ListenerConfiguration.publicUrl`, already normalised, if set
 # + scheme - `http` or `https`, from what the HTTP listener really serves
 # + host - The request's `Host` header
 # + return - The public URL when configured, otherwise `scheme://host`
@@ -899,4 +835,54 @@ isolated function callerContextOf(http:Request req, AuthenticatedCaller? caller,
         context.tenant = tenant;
     }
     return context;
+}
+
+# Rejects a request whose A2A-Version header names anything but 1.0, by
+# Major.Minor; an absent header means 0.3. Shared by every binding, since the
+# header is an HTTP-level requirement of the protocol, not of one binding.
+#
+# + req - The HTTP request
+# + return - A VersionNotSupportedError when the version is unsupported
+isolated function checkVersionHeader(http:Request req) returns Error? {
+    string|http:HeaderNotFoundError header = req.getHeader("A2A-Version");
+    string version = header is string ? header : "0.3";
+    if majorMinor(version) != A2A_PROTOCOL_VERSION {
+        string msg = string `A2A protocol version ${version} is not supported; `
+            + string `this interface serves v1.0`;
+        return error VersionNotSupportedError(msg, message = msg);
+    }
+    return;
+}
+
+# Rejects a request that omits an extension the card declares required.
+#
+# + card - The served card
+# + req - The HTTP request
+# + return - An ExtensionSupportRequiredError naming the first undeclared required extension, or `()`
+isolated function checkRequiredExtensions(AgentCard card, http:Request req) returns Error? {
+    AgentExtension[] extensions = card.capabilities.extensions ?: [];
+    boolean anyRequired = extensions.some(ext => ext.required);
+    if !anyRequired {
+        return;
+    }
+
+    // A client may repeat the header instead of comma-joining the URIs, and `getHeader` returns only the first line.
+    string[]|http:HeaderNotFoundError lines = req.getHeaders("A2A-Extensions");
+    string[] declared = [];
+    if lines is string[] {
+        foreach string line in lines {
+            foreach string uri in re `,`.split(line) {
+                declared.push(uri.trim());
+            }
+        }
+    }
+
+    foreach AgentExtension ext in extensions {
+        string? uri = ext.uri;
+        if ext.required && uri is string && declared.indexOf(uri) is () {
+            string msg = string `extension ${uri} is required but was not declared `
+                + "in the A2A-Extensions header";
+            return error ExtensionSupportRequiredError(msg, message = msg, code = -32008);
+        }
+    }
 }

@@ -280,3 +280,90 @@ function testTheTwoTypesRoundTripThroughClientAndServer() returns error? {
     ListTasksResponse|Error z = forbidden->listTasks({});
     test:assertTrue(z is AuthorizationError);
 }
+
+// ---- a resolver that refuses the caller, over both bindings --------------
+
+const int RESOLVER_ERROR_RPC_TEST_PORT = 19366;
+const int RESOLVER_AUTH_REST_TEST_PORT = 19393;
+const int RESOLVER_AUTH_RPC_TEST_PORT = 19394;
+
+listener JsonRpcListener resolverErrorRpcListener = new (RESOLVER_ERROR_RPC_TEST_PORT);
+// The same resolver behind listeners with `auth`: the caller is admitted, then refused by the resolver, and the 401
+// carries the listener's challenge.
+listener RestListener resolverAuthRestListener = new (RESOLVER_AUTH_REST_TEST_PORT,
+    auth = [{jwtValidatorConfig: authTestJwtValidator}]);
+listener JsonRpcListener resolverAuthRpcListener = new (RESOLVER_AUTH_RPC_TEST_PORT,
+    auth = [{jwtValidatorConfig: authTestJwtValidator}]);
+
+@test:BeforeSuite
+function startResolverErrorRpcServers() returns error? {
+    check resolverErrorRpcListener.attach(new RpcService(resolverErrorHandler, authTestCard), "rpc");
+    check resolverAuthRestListener.attach(new FullService(resolverErrorHandler, authTestCard), "rest");
+    check resolverAuthRpcListener.attach(new RpcService(resolverErrorHandler, authTestCard), "rpc");
+}
+
+isolated function refusedOverJsonRpc(int port, string failMode, json body, string? authorization = ())
+        returns http:Response|error {
+    map<string> headers = {"A2A-Version": "1.0", "X-Test-Fail": failMode};
+    if authorization is string {
+        headers["Authorization"] = authorization;
+    }
+    return rawRpcPost(port, body, headers);
+}
+
+@test:Config {}
+function testAResolverThatRefusesTheCallerIsA401Or403OverJsonRpcToo() returns error? {
+    json call = {jsonrpc: "2.0", id: 1, method: "ListTasks", params: {}};
+    http:Response unauth = check refusedOverJsonRpc(RESOLVER_ERROR_RPC_TEST_PORT, "401", call);
+    test:assertEquals(unauth.statusCode, 401);
+    test:assertEquals(check errorReasonOf(unauth), "UNAUTHENTICATED");
+    http:Response forbidden = check refusedOverJsonRpc(RESOLVER_ERROR_RPC_TEST_PORT, "403", call);
+    test:assertEquals(forbidden.statusCode, 403);
+    test:assertEquals(check errorReasonOf(forbidden), "PERMISSION_DENIED");
+
+    // Refused before a stream opens, and a notification is refused the same way, as the listener's own
+    // authentication refuses one.
+    json streaming = {jsonrpc: "2.0", id: 2, method: "SendStreamingMessage", params: rpcSendParams("refused-stream")};
+    http:Response refusedStream = check refusedOverJsonRpc(RESOLVER_ERROR_RPC_TEST_PORT, "401", streaming);
+    test:assertEquals(refusedStream.statusCode, 401);
+    http:Response notified = check refusedOverJsonRpc(RESOLVER_ERROR_RPC_TEST_PORT, "403",
+            {jsonrpc: "2.0", method: "ListTasks", params: {}});
+    test:assertEquals(notified.statusCode, 403);
+
+    http:Response fine = check rawRpcPost(RESOLVER_ERROR_RPC_TEST_PORT, call, {"A2A-Version": "1.0"});
+    test:assertEquals(fine.statusCode, 200);
+}
+
+@test:Config {}
+function testAResolverRefusalCarriesTheListenersChallengeOverBothBindings() returns error? {
+    string authorization = "Bearer " + check bearerToken("alice");
+    http:Response overRest = check authCall(RESOLVER_AUTH_REST_TEST_PORT, "GET", "/rest/tasks", authorization,
+            extraHeaders = {"X-Test-Fail": "401"});
+    http:Response overRpc = check refusedOverJsonRpc(RESOLVER_AUTH_RPC_TEST_PORT, "401",
+            {jsonrpc: "2.0", id: 1, method: "ListTasks", params: {}}, authorization);
+    foreach http:Response response in [overRest, overRpc] {
+        test:assertEquals(response.statusCode, 401);
+        test:assertEquals(check response.getHeaders("WWW-Authenticate"), ["Bearer"]);
+        test:assertEquals(check errorReasonOf(response), "UNAUTHENTICATED");
+    }
+    http:Response forbidden = check refusedOverJsonRpc(RESOLVER_AUTH_RPC_TEST_PORT, "403",
+            {jsonrpc: "2.0", id: 2, method: "ListTasks", params: {}}, authorization);
+    test:assertEquals(forbidden.statusCode, 403);
+    test:assertFalse(forbidden.hasHeader("WWW-Authenticate"), "a 403 names no challenge");
+}
+
+@test:Config {}
+function testAResolverRefusalReachesTheClientAsTheSameTypeOverBothBindings() returns error? {
+    foreach [string, string] [label, url] in [
+        ["HTTP+JSON", string `http://localhost:${RESOLVER_ERROR_TEST_PORT}`],
+        ["JSON-RPC", string `http://localhost:${RESOLVER_ERROR_RPC_TEST_PORT}`]
+    ] {
+        Client unauth = check new (url, headers = {"X-Test-Fail": "401"});
+        ListTasksResponse|Error a = unauth->listTasks({});
+        test:assertTrue(a is AuthenticationError, string `${label}: ${a is error ? a.message() : "no error"}`);
+        test:assertEquals((<Error>a).message(), "token could not be verified", label);
+        Client forbidden = check new (url, headers = {"X-Test-Fail": "403"});
+        ListTasksResponse|Error z = forbidden->listTasks({});
+        test:assertTrue(z is AuthorizationError, label);
+    }
+}

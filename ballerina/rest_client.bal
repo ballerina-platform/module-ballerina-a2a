@@ -26,11 +26,9 @@
 // plain functions instead of a data table.
 //
 // Request building and response decoding live here rather than in a
-// transport-agnostic operations layer. With one binding there is nothing to
-// share them with, and most of what such a layer held — the parameter-map
-// builders — was JSON-RPC/gRPC shaped anyway: REST puts those values in the
-// path and query string instead. Reintroduce the shared layer alongside the
-// second binding, not before it.
+// transport-agnostic operations layer: REST puts most values in the path and
+// query string, while JSON-RPC (jsonrpc_client.bal) puts them in `params`, so
+// the two clients share only the types and the error mapping.
 
 import ballerina/http;
 import ballerina/url;

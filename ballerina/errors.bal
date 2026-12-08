@@ -208,8 +208,8 @@ isolated function methodNotFound(string message) returns MethodNotFoundError {
     return error MethodNotFoundError(message, message = message, code = -32601);
 }
 
-# Wraps a raw, untyped error (a connection failure from `ballerina/http`/
-# `ballerina/grpc`, a mime-parsing failure, an unencodable parameter
+# Wraps a raw, untyped error (a connection failure from `ballerina/http`,
+# a mime-parsing failure, an unencodable parameter
 # value, ...) into an InternalError, so no public method returns a
 # bare `error` a caller cannot pattern-match against.
 #

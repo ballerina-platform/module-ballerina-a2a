@@ -105,6 +105,10 @@ public type StreamTiming record {|
 # }
 # ```
 #
+# On an `a2a:JsonRpcListener` the same delegation is a `remote` function
+# (`isolated remote function getTask(a2a:Context context, a2a:GetTaskRequest request)`).
+# One handler can back both listeners.
+#
 # Every operation resolves the caller's owner scope from the `a2a:Context`
 # itself, so it is the only per-call input.
 public isolated class DefaultHandler {

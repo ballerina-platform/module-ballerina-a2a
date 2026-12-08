@@ -128,7 +128,7 @@ public enum ClientBinding {
 # Give it the agent's base URL, or an `a2a:AgentCard` already resolved via
 # `a2a:resolveAgentCard`. The binding is chosen from the card's
 # `supportedInterfaces`: the first interface, in the card's order, that is
-# JSON-RPC or HTTP+JSON and declares A2A v1.0 (the specification lists the
+# JSON-RPC or HTTP+JSON and declares A2A v1.0 or no version (the specification lists the
 # preferred interface first). A card with no such interface is rejected at
 # construction, naming the bindings it does offer.
 #
@@ -176,7 +176,7 @@ public isolated client class Client {
 
     # The binding this client speaks, as chosen from the card.
     #
-    # + return - `JSONRPC` or `HTTP+JSON`
+    # + return - `a2a:JSONRPC` or `a2a:HTTP_JSON`
     public isolated function getBinding() returns ClientBinding => self.binding;
 
     # Sends a message to the remote agent.
