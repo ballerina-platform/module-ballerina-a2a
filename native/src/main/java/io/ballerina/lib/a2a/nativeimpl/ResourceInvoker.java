@@ -33,6 +33,9 @@ import io.ballerina.runtime.api.values.BMap;
 import io.ballerina.runtime.api.values.BObject;
 import io.ballerina.runtime.api.values.BString;
 import io.ballerina.runtime.api.values.BTypedesc;
+// An internal runtime API, used because the public runtime API has no subtype check between two types as of 2201.14
+// (TypeUtils offers only isSameType and isValueType), which checkRemoteSignatures needs. Replace it with the public
+// check when https://github.com/ballerina-platform/ballerina-lang/issues/45004 is resolved.
 import io.ballerina.runtime.internal.TypeChecker;
 
 import java.util.ArrayList;
