@@ -84,7 +84,8 @@ isolated class CardRegistry {
             if capabilities.extendedAgentCard && effectiveAuthenticator is () {
                 return error InternalError(extendedCardRefusal, message = extendedCardRefusal);
             }
-            ServedCards cards = new (effectiveAuth, capabilities, protocolBinding, httpListener, interfaceScheme);
+            ServedCards cards = new (effectiveAuth, capabilities, protocolBinding, httpListener, interfaceScheme,
+                effectivePublicUrl, mountPath);
             AgentCard & readonly served = cards.publicCard(supplied).cloneReadOnly();
             AgentCard? existing = self.card;
             if existing is AgentCard {
@@ -125,7 +126,7 @@ isolated class CardRegistry {
             self.validateInputModes = validateInputModes;
             // The tenant the service declared on this binding's interface, if any, stays on the interface.
             self.bindings.push([protocolBinding, mountPath, declaredTenant(served, protocolBinding) ?: ""]);
-            return new (cards, served, effectiveAuthenticator, effectivePublicUrl);
+            return new (cards, served, effectiveAuthenticator);
         }
     }
 
@@ -247,15 +248,11 @@ isolated class CardBinding {
     final AgentCard & readonly served;
     # The authenticator in effect, the listener's own or the one shared on the `http:Listener`
     final ListenerAuthenticator? authenticator;
-    # The public URL in effect, the listener's own or the one shared on the `http:Listener`
-    final string? publicUrl;
 
-    isolated function init(ServedCards cards, AgentCard & readonly served, ListenerAuthenticator? authenticator,
-            string? publicUrl) {
+    isolated function init(ServedCards cards, AgentCard & readonly served, ListenerAuthenticator? authenticator) {
         self.cards = cards;
         self.served = served;
         self.authenticator = authenticator;
-        self.publicUrl = publicUrl;
     }
 }
 

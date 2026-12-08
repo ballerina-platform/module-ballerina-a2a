@@ -38,23 +38,16 @@ isolated service class JsonRpcDispatcherService {
     private final OperationBinding binding;
     private final ServedCards cards;
     private final ListenerAuthenticator? authenticator;
-    private final string interfaceScheme;
-    private final string? publicUrl;
     private final StreamTiming & readonly streamTiming;
-    private final string mountPath;
     private final boolean validateInputModes;
 
     isolated function init(AgentCard card, OperationBinding binding, ServedCards cards,
-            ListenerAuthenticator? authenticator, string interfaceScheme, string? publicUrl,
-            StreamTiming streamTiming, string mountPath, boolean validateInputModes) {
+            ListenerAuthenticator? authenticator, StreamTiming streamTiming, boolean validateInputModes) {
         self.card = card.cloneReadOnly();
         self.binding = binding;
         self.cards = cards;
         self.authenticator = authenticator;
-        self.interfaceScheme = interfaceScheme;
-        self.publicUrl = publicUrl;
         self.streamTiming = streamTiming.cloneReadOnly();
-        self.mountPath = mountPath;
         self.validateInputModes = validateInputModes;
     }
 
@@ -226,7 +219,7 @@ isolated service class JsonRpcDispatcherService {
                 GetExtendedAgentCardRequest request =
                     <GetExtendedAgentCardRequest>check decodeParams(params, GetExtendedAgentCardRequest);
                 AgentCard supplied = check self.binding.getExtendedAgentCard(context, request);
-                return encodeAgentCardForWire(self.extendedCardFor(supplied, req));
+                return encodeAgentCardForWire(self.cards.extendedCardFor(supplied, req));
             }
             "CreateTaskPushNotificationConfig" => {
                 check self.requirePushNotifications();
@@ -271,48 +264,6 @@ isolated service class JsonRpcDispatcherService {
         }
     }
 
-    # The extended card to serve: every interface the public card lists, or this
-    # binding's own when the request names no host and no public URL is set.
-    #
-    # + supplied - The extended card the service returned
-    # + req - The request it is served in response to
-    # + return - The card
-    private isolated function extendedCardFor(AgentCard supplied, http:Request req) returns AgentCard {
-        AgentCard card = self.cards.extendedCard(supplied);
-        string|http:HeaderNotFoundError host = req.getHeader("Host");
-        if host is string || self.publicUrl is string {
-            AgentCard? everywhere = self.cards.withSharedInterfaces(card, host is string ? host : "");
-            if everywhere is AgentCard {
-                return everywhere;
-            }
-        }
-        return self.withInterfaceUrl(card, req);
-    }
-
-    # A card with its JSON-RPC interface URL filled in, as for the REST wire.
-    #
-    # + card - The card, as derived
-    # + req - The request it is served in response to
-    # + return - A copy with a usable interface URL
-    private isolated function withInterfaceUrl(AgentCard card, http:Request req) returns AgentCard {
-        string|http:HeaderNotFoundError host = req.getHeader("Host");
-        string? publicUrl = self.publicUrl;
-        if host !is string && publicUrl is () {
-            return card;
-        }
-        string url = interfaceUrlAt(interfaceUrlFor(publicUrl, self.interfaceScheme, host is string ? host : ""),
-                self.mountPath);
-        AgentCard|error served = card.toJson().cloneWithType(AgentCard);
-        if served is error {
-            return card;
-        }
-        foreach int i in 0 ..< served.supportedInterfaces.length() {
-            if served.supportedInterfaces[i].protocolBinding == JSONRPC {
-                served.supportedInterfaces[i].url = url;
-            }
-        }
-        return served;
-    }
 }
 
 # The `id` of a request object, or `null` when it has none or is not an object.

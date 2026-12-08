@@ -25,8 +25,8 @@ import ballerina/log;
 
 # Builds the HTTP service that serves one attached A2A service over a binding.
 type DispatcherFactory isolated function (AgentCard served, OperationBinding binding, ServedCards cards,
-        ListenerAuthenticator? authenticator, string interfaceScheme, string? publicUrl, StreamTiming streamTiming,
-        string mountPath, boolean validateInputModes) returns http:Service;
+        ListenerAuthenticator? authenticator, StreamTiming streamTiming, boolean validateInputModes)
+        returns http:Service;
 
 # A service attached to a listener, with the dispatcher built for it.
 type AttachedService record {|
@@ -148,8 +148,7 @@ isolated class ListenerTransport {
                     self.protocolBinding, mountPath, self.authConfig, self.publicUrl, self.authenticator,
                     self.validateInputModes, extendedCardRefusal);
             http:Service dispatcherService = self.newDispatcher(entry.served, binding, entry.cards,
-                    entry.authenticator, self.interfaceScheme, entry.publicUrl, self.streamTiming, mountPath,
-                    self.validateInputModes);
+                    entry.authenticator, self.streamTiming, self.validateInputModes);
             error? result = attachAt(self.httpListener, dispatcherService, mountPath);
             if result is error {
                 // Undoes the card entry, so the card does not advertise an interface that serves nothing and the

@@ -70,24 +70,16 @@ isolated service class RestDispatcherService {
     private final OperationBinding binding;
     private final ServedCards cards;
     private final ListenerAuthenticator? authenticator;
-    private final string interfaceScheme;
-    private final string? publicUrl;
     private final StreamTiming & readonly streamTiming;
-    // The path the service is mounted at, which the served interface URL ends in
-    private final string mountPath;
     private final boolean validateInputModes;
 
     isolated function init(AgentCard card, OperationBinding binding, ServedCards cards,
-            ListenerAuthenticator? authenticator, string interfaceScheme, string? publicUrl,
-            StreamTiming streamTiming, string mountPath, boolean validateInputModes) {
+            ListenerAuthenticator? authenticator, StreamTiming streamTiming, boolean validateInputModes) {
         self.card = card.cloneReadOnly();
         self.binding = binding;
         self.cards = cards;
         self.authenticator = authenticator;
-        self.interfaceScheme = interfaceScheme;
-        self.publicUrl = publicUrl;
         self.streamTiming = streamTiming.cloneReadOnly();
-        self.mountPath = mountPath;
         self.validateInputModes = validateInputModes;
     }
 
@@ -238,63 +230,6 @@ isolated service class RestDispatcherService {
         return context;
     }
 
-    # The extended card to serve: every interface the public card lists, or this
-    # binding's own when the request names no host and no public URL is set.
-    #
-    # + supplied - The extended card the service returned
-    # + req - The request it is served in response to
-    # + return - The card
-    private isolated function extendedCardFor(AgentCard supplied, http:Request req) returns AgentCard {
-        AgentCard card = self.cards.extendedCard(supplied);
-        string|http:HeaderNotFoundError host = req.getHeader("Host");
-        if host is string || self.publicUrl is string {
-            AgentCard? everywhere = self.cards.withSharedInterfaces(card, host is string ? host : "");
-            if everywhere is AgentCard {
-                return everywhere;
-            }
-        }
-        return self.cardWithInterfaceUrl(card, req);
-    }
-
-    # A card with its HTTP+JSON interface URL filled in: the configured
-    # public URL if there is one, otherwise the scheme this listener serves
-    # and the request's Host header.
-    #
-    # Used for both the public discovery card and the extended card -- a
-    # client is meant to be able to reach either at the URL its own
-    # `supportedInterfaces` names, and specification 13.3 has clients
-    # replace their held card with the extended one, so it needs a real URL
-    # exactly as much as the public card does; before this was generalized,
-    # the extended card route never called this at all and served whatever
-    # placeholder URL the developer's own card literal happened to have.
-    #
-    # + card - The card to fill in, as held (readonly)
-    # + req - The request the card is being served in response to
-    # + return - A copy of `card` with a usable interface URL
-    private isolated function cardWithInterfaceUrl(AgentCard card, http:Request req) returns AgentCard {
-        string|http:HeaderNotFoundError host = req.getHeader("Host");
-        string? publicUrl = self.publicUrl;
-        if host !is string && publicUrl is () {
-            return card;
-        }
-        string url = interfaceUrlAt(interfaceUrlFor(publicUrl, self.interfaceScheme, host is string ? host : ""),
-                self.mountPath);
-        // `card` is readonly, so round-trip through JSON for a fresh mutable
-        // copy, then fill the HTTP+JSON interface's URL. `deriveServedCard`
-        // put a single such entry there, on both the public and extended
-        // cards.
-        AgentCard|error served = card.toJson().cloneWithType(AgentCard);
-        if served is error {
-            return card;
-        }
-        foreach int i in 0 ..< served.supportedInterfaces.length() {
-            if served.supportedInterfaces[i].protocolBinding == HTTP_JSON {
-                served.supportedInterfaces[i].url = url;
-            }
-        }
-        return served;
-    }
-
     # Rejects a request whose A2A-Version header names anything but 1.0, by
     # Major.Minor. An absent header means 0.3 ([section 3.6.2](https://a2a-protocol.org/latest/specification/#362-server-responsibilities)), which this
     # v1.0-only server does not serve. Section 3.6 requires Major.Minor to
@@ -350,7 +285,7 @@ isolated service class RestDispatcherService {
             }
             GET_EXTENDED_AGENT_CARD => {
                 AgentCard supplied = check self.binding.getExtendedAgentCard(context, {tenant: context?.tenant});
-                return cardHttpResponse(self.extendedCardFor(supplied, req), authenticated = true);
+                return cardHttpResponse(self.cards.extendedCardFor(supplied, req), authenticated = true);
             }
             LIST_TASKS => {
                 ListTasksRequest filter = check queryToListFilter(req);
