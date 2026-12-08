@@ -2,8 +2,9 @@
 
 ## Overview
 
-Runnable examples demonstrating `ballerina/a2a`'s client and listener --
-this module ships the HTTP+JSON binding at protocol v1.0, both sides.
+Runnable examples demonstrating `ballerina/a2a`'s client and listeners --
+this module ships the HTTP+JSON and JSON-RPC bindings at protocol v1.0, both
+sides. The first two examples use HTTP+JSON.
 
 ### Call an Agent
 

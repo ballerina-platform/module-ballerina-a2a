@@ -68,9 +68,8 @@ isolated function countSetPartVariantsJson(map<json> partMap) returns int {
     return count;
 }
 
-# The same count as countSetPartVariantsJson, for an already-typed Part —
-# used by encodeV03Part and the gRPC binding's Part encode/decode, which
-# work with the typed record rather than raw JSON.
+# The same count as countSetPartVariantsJson, for an already-typed Part, for
+# callers that work with the typed record rather than raw JSON.
 #
 # + part - The Part to check
 # + return - How many of the four variant fields are present
@@ -85,9 +84,7 @@ isolated function countSetPartVariants(Part part) returns int {
 }
 
 # A caller-constructed Part with other than exactly one variant set is a
-# library-side/caller mistake -- it never reaches the wire. Matches the
-# error type encodeV03Part's own (superseded) zero-set check already
-# used, for consistency.
+# library-side/caller mistake -- it never reaches the wire.
 #
 # + count - The actual count, for the message
 # + return - A typed InternalError

@@ -69,7 +69,7 @@ public isolated class JsonRpcListener {
     # Creates a JsonRpcListener.
     #
     # + listenTo - A port, or an existing `http:Listener` to mount on
-    # + config - How requests reach the agent; see `a2a:RestListener`
+    # + config - How requests reach the agent; see `a2a:ListenerConfiguration`
     # + return - An `a2a:Error` if a stream timing is negative, `publicUrl` is
     #            unusable, the HTTP listener cannot be created, or an `auth`
     #            entry cannot be initialised

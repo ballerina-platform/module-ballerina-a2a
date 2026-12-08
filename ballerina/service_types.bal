@@ -78,7 +78,8 @@ public type ServiceConfiguration record {|
     # the listener from the operations the service defines and the path it is
     # attached at, so pass `capabilities: {}` and `supportedInterfaces: []`.
     #
-    # Annotation values must be constants. To build the card from
+    # Annotation values must be constants or module-level `final readonly`
+    # values. To build the card from
     # configuration, define a `get agentCard` resource (`getAgentCard` over
     # JSON-RPC) instead and omit the annotation.
     AgentCard agentCard;

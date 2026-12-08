@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Auth adaptation between the HTTP and gRPC client stacks, and optional
+// Auth adaptation for the HTTP clients, and optional
 // card-driven credential resolution.
 //
 // Two ways to configure auth, deliberately kept separate:

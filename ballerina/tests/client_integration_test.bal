@@ -174,7 +174,7 @@ function testClientFromCardDoesNotRefetchIt() returns error? {
 
 // Confirms RestClient satisfies the shared internal Client contract — not a
 // caller-facing capability (ClientOperations is internal; see client.bal).
-// When JSON-RPC and gRPC land, their clients must satisfy it too.
+// JsonRpcClient satisfies it too.
 @test:Config {}
 function testRestClientSatisfiesClientContract() returns error? {
     setNextRestResponse(defaultTaskJson());
@@ -185,8 +185,8 @@ function testRestClientSatisfiesClientContract() returns error? {
     test:assertEquals(getLastRestRequest().path, "/tasks/task-1");
 }
 
-// This release implements HTTP+JSON only, so a card offering nothing else
-// must fail at construction rather than at the first call.
+// A card offering neither JSON-RPC nor HTTP+JSON must fail at construction
+// rather than at the first call.
 @test:Config {}
 function testClientRejectsCardWithNoHttpJsonInterface() {
     AgentCard card = {
