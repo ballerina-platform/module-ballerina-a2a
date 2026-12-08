@@ -183,6 +183,31 @@ isolated function toRestErrorResponse(Error err) returns http:Response {
     return response;
 }
 
+# The answer to an operation that refused its caller: an `a2a:AuthenticationError`
+# or `a2a:AuthorizationError` with no `code`, which the agent's own code returns
+# about the caller, such as a `TaskOwnerResolver` that cannot verify a token. It
+# is the same 401 or 403 over both bindings, with the listener's challenges on a
+# 401 when it has `auth`, as when the listener refuses the caller itself
+# (`toAuthErrorResponse`). One that carries a `code` came back from an
+# `a2a:Client` call the agent made, so it is not about this caller (see
+# `errorBindingFor`).
+#
+# + err - The error the operation returned
+# + authenticator - The listener's authenticator, for its challenges
+# + return - The 401 or 403, or `()` when the error is not about the caller
+isolated function callerRefusalResponse(Error err, ListenerAuthenticator? authenticator) returns http:Response? {
+    if (err !is AuthenticationError && err !is AuthorizationError) || err.detail()?.code !is () {
+        return ();
+    }
+    http:Response response = toRestErrorResponse(err);
+    if err is AuthenticationError && authenticator is ListenerAuthenticator {
+        foreach string challenge in authenticator.challengeHeaders() {
+            response.addHeader("WWW-Authenticate", challenge);
+        }
+    }
+    return response;
+}
+
 # Builds the response for a request that was not admitted.
 #
 # Not an `a2a:Error`: the specification has no A2A error type for it. Section

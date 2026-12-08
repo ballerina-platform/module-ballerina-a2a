@@ -121,6 +121,15 @@ isolated service class JsonRpcDispatcherService {
         context.streamTiming = self.streamTiming;
 
         json|stream<StreamResponse, Error?>|Error result = self.route(method, params, context, req);
+        if result is Error {
+            // An operation that refused its caller (a `TaskOwnerResolver` that cannot verify a token, say) is answered
+            // at the HTTP level, as the listener's own authentication is: a 401 or 403 before any stream opens, and
+            // for a notification too, since a refused caller is told so whether or not it asked for a reply.
+            http:Response? refused = callerRefusalResponse(result, self.authenticator);
+            if refused is http:Response {
+                return refused;
+            }
+        }
         if notification {
             if result is stream<StreamResponse, Error?> {
                 Error? closed = result.close();
@@ -499,7 +508,9 @@ isolated function decodeParams(json params, typedesc<anydata> targetType) return
 #
 # An error can carry an HTTP status as its code: one an `a2a:Client` returned
 # inside the agent's own code, such as a 401 from an agent it called. That
-# status is not this agent's answer, so it is not passed on as the code.
+# status is not this agent's answer, so it is not passed on as the code. An
+# authentication or authorization error with no code, about this caller, never
+# reaches here: it is answered with an HTTP 401 or 403 (`callerRefusalResponse`).
 #
 # + err - The error
 # + return - The code

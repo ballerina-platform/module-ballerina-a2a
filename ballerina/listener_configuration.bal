@@ -39,7 +39,12 @@ public type ListenerConfiguration record {|
     # section 7.4](https://a2a-protocol.org/latest/specification/#74-server-authentication-responsibilities):
     # a missing or invalid credential is a 401 with a `WWW-Authenticate`
     # challenge, and a valid one that lacks a required scope is a 403. Both are
-    # HTTP statuses, answered before a JSON-RPC envelope is read. Unset
+    # HTTP statuses, answered before a JSON-RPC envelope is read. An
+    # `a2a:AuthenticationError` or `a2a:AuthorizationError` with no `code` that
+    # the agent's own code returns about its caller, such as a
+    # `TaskOwnerResolver` that cannot verify a token, is answered the same way
+    # over both bindings: a 401 with these challenges, or a 403, even for a
+    # JSON-RPC notification. Unset
     # means the listener authenticates nothing, so put it behind something that
     # does.
     #

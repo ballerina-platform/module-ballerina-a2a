@@ -179,7 +179,7 @@ isolated service class RestDispatcherService {
         }
         http:Response|stream<http:SseEvent, error?>|Error result = self.run(operation, context, req, id, configId);
         if result is Error {
-            return toRestErrorResponse(result);
+            return callerRefusalResponse(result, self.authenticator) ?: toRestErrorResponse(result);
         }
         return result;
     }
