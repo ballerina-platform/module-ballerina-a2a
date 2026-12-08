@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - An `a2a:AuthenticationError` or `a2a:AuthorizationError` that an `a2a:Client` call inside an operation returned, such as a call to another agent that refused its credentials, is a 500 to the caller, not a 401 or 403 that reads as the caller's own credentials failing
 - A `tenant` declared on the agent card's interface is kept on the published card, and requests routed under it are served
 - A listener's `detach` keeps a service attached and listed when its endpoint cannot be unmounted, so the detach can be retried
+- A 401 that the agent's own code returns about its caller, such as a `TaskOwnerResolver` that cannot verify a token, carries the listener's `WWW-Authenticate` challenges when it has `auth`
 
 ## [1.0.0] - 2026-11-30
 
